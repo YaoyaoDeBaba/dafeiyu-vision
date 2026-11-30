@@ -738,3 +738,13 @@ system prompt 每一步都会重发全部工具声明，这七个原本合计约
 实现分层（都可单独测）：`src/vision/geometry.ts`（网格/坐标/zoom 纯算术）、`src/vision/image.ts`（尺寸识别 + PNG 裁切）、`src/vision/cache.ts`（内容寻址 + in-flight）、`src/vision/structured.ts`（提示词 + 解析 + 拼装）、`src/vision/recognize-json.ts`（串起来）。
 
 判据（`tests/vision-structured.test.ts` 五条 + `tests/vision-image-util.test.ts` 七条）：缓存命中不重复调上游 / center 在自己 box 内且 cell 反查一致 / zoom 换算逐像素相等 / 不传 format 与旧行为逐字一致 / 失败不写缓存。
+
+### 20.1 复合模式下的解析修正（0.13.1）
+
+真机踩到：配置是**复合模式（网页版豆包 + 外挂模型）**时，上游输出会**回显提示词**，而提示词里就有 JSON 模板——
+老解析器取「第一个 `{` 到最后一个 `}`」，拼出一坨坏 JSON，`format:"json"` 直接 `ok:false`。
+
+修法：`extractJsonCandidates` 做**花括号配平扫描**（字符串里的 `{}` 不算），从后往前逐个试解析，
+取第一个同时含 `elements`/`caption` 的对象。真机复验（1280×720 那张）：
+`ok:true`、`elements` 5 个（`box_px` 如 `[233,55,815,615]`、`cell` 由中心反查）、`sha256=e66beb…`；
+第二次调用 **0.001s 命中缓存**（`cache.hit=true, age_ms≈5800`），缓存文件落在 `vision-cache/5d/…json`。

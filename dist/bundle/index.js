@@ -2254,26 +2254,67 @@ var StructuredParseError = class extends Error {
     this.name = "StructuredParseError";
   }
 };
-function extractJsonObject(text) {
+function extractJsonCandidates(text) {
   const trimmed = String(text ?? "").trim();
-  if (trimmed === "") return void 0;
+  if (trimmed === "") return [];
   const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const body = fence !== null && fence[1] !== void 0 ? fence[1].trim() : trimmed;
-  const start = body.indexOf("{");
-  const end = body.lastIndexOf("}");
-  if (start < 0 || end <= start) return void 0;
-  return body.slice(start, end + 1);
+  const candidates = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+      continue;
+    }
+    if (ch === "}" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        candidates.push(body.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+  return candidates;
 }
 function parseStructured(text) {
-  const json3 = extractJsonObject(text);
-  if (json3 === void 0) throw new StructuredParseError("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE JSON \u5BF9\u8C61\uFF08\u627E\u4E0D\u5230\u6210\u5BF9\u7684\u5927\u62EC\u53F7\uFF09");
+  const candidates = extractJsonCandidates(text);
+  if (candidates.length === 0) throw new StructuredParseError("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE JSON \u5BF9\u8C61\uFF08\u627E\u4E0D\u5230\u6210\u5BF9\u7684\u5927\u62EC\u53F7\uFF09");
   let raw;
-  try {
-    raw = JSON.parse(json3);
-  } catch (error) {
-    throw new StructuredParseError(`\u6A21\u578B\u8FD4\u56DE\u7684 JSON \u89E3\u6790\u5931\u8D25\uFF1A${String(error?.message ?? error).slice(0, 120)}`);
+  let lastError;
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    try {
+      const parsed = JSON.parse(candidates[i]);
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record2 = parsed;
+        if (Array.isArray(record2.elements) || typeof record2.caption === "string") {
+          raw = parsed;
+          break;
+        }
+      }
+    } catch (error) {
+      lastError = error;
+    }
   }
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new StructuredParseError("\u6A21\u578B\u8FD4\u56DE\u7684 JSON \u4E0D\u662F\u5BF9\u8C61");
+  if (raw === void 0) {
+    throw new StructuredParseError(
+      `\u6A21\u578B\u8FD4\u56DE\u7684 JSON \u4E0D\u5408\u7528\uFF1A${String(lastError?.message ?? lastError ?? "\u6CA1\u6709\u540C\u65F6\u542B elements/caption \u7684\u5BF9\u8C61").slice(0, 120)}`
+    );
+  }
   const record = raw;
   const elementsRaw = Array.isArray(record.elements) ? record.elements : [];
   const elements = [];

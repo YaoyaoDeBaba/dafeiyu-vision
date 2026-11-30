@@ -94,29 +94,81 @@ export interface ParsedStructured {
   elements: ParsedElement[]
 }
 
-/** 去掉 ```json 围栏，再抠出最外层对象（模型偶尔会在前后加话）。 */
-export function extractJsonObject(text: string): string | undefined {
+/**
+ * 抠出所有「花括号配平」的候选对象（按出现顺序），字符串里的 `{}` 不算。
+ *
+ * 为什么要扫多个候选：复合模式（网页版 + 外挂模型）的输出前面会**回显提示词**，
+ * 而提示词里就有 JSON 模板——只取首尾大括号会拼出一坨解析失败的东西（真机踩过）。
+ */
+export function extractJsonCandidates(text: string): string[] {
   const trimmed = String(text ?? '').trim()
-  if (trimmed === '') return undefined
+  if (trimmed === '') return []
   const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)
   const body = fence !== null && fence[1] !== undefined ? fence[1].trim() : trimmed
-  const start = body.indexOf('{')
-  const end = body.lastIndexOf('}')
-  if (start < 0 || end <= start) return undefined
-  return body.slice(start, end + 1)
+  const candidates: string[] = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i]!
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      continue
+    }
+    if (ch === '{') {
+      if (depth === 0) start = i
+      depth += 1
+      continue
+    }
+    if (ch === '}' && depth > 0) {
+      depth -= 1
+      if (depth === 0 && start >= 0) {
+        candidates.push(body.slice(start, i + 1))
+        start = -1
+      }
+    }
+  }
+  return candidates
+}
+
+/** 老的「首尾大括号」版本，保留给外部/测试用；内部解析改用候选扫描。 */
+export function extractJsonObject(text: string): string | undefined {
+  return extractJsonCandidates(text)[0]
 }
 
 /** 解析模型输出；不合格抛 `StructuredParseError`（上层据此重试一次）。 */
 export function parseStructured(text: string): ParsedStructured {
-  const json = extractJsonObject(text)
-  if (json === undefined) throw new StructuredParseError('模型没有返回 JSON 对象（找不到成对的大括号）')
+  const candidates = extractJsonCandidates(text)
+  if (candidates.length === 0) throw new StructuredParseError('模型没有返回 JSON 对象（找不到成对的大括号）')
   let raw: unknown
-  try {
-    raw = JSON.parse(json)
-  } catch (error) {
-    throw new StructuredParseError(`模型返回的 JSON 解析失败：${String((error as Error)?.message ?? error).slice(0, 120)}`)
+  let lastError: unknown
+  // 从后往前试：复合模式的输出里，真正答案通常在最后那个块
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    try {
+      const parsed = JSON.parse(candidates[i]!)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>
+        if (Array.isArray(record.elements) || typeof record.caption === 'string') {
+          raw = parsed
+          break
+        }
+      }
+    } catch (error) {
+      lastError = error
+    }
   }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new StructuredParseError('模型返回的 JSON 不是对象')
+  if (raw === undefined) {
+    throw new StructuredParseError(
+      `模型返回的 JSON 不合用：${String((lastError as Error)?.message ?? lastError ?? '没有同时含 elements/caption 的对象').slice(0, 120)}`,
+    )
+  }
   const record = raw as Record<string, unknown>
   const elementsRaw = Array.isArray(record.elements) ? record.elements : []
   const elements: ParsedElement[] = []
