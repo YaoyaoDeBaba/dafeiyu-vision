@@ -110,3 +110,8 @@ recognize_image({
 2. 同一张图同一个 prompt **只花一次钱**（按 `sha256(字节)` 做键 + 24h TTL）；改 `mode/detail/grid/zoom` 会换键重算，`refresh:true` 强制重算。
 3. `cell` 用中心点按半开区间反查，适合说「第 7 格」这种引用。
 4. 模型两次都吐不出合法 JSON ⇒ `ok:false`，**且不写缓存**（不会拿坏结果污染下次）。
+
+### 已知边界：zoom 只支持 PNG
+
+- PNG（截图/豆包产物）可 zoom；JPEG/WebP 会回 warning 并跳过子图（根图分析不受影响）。
+- 要补 JPEG **只用纯 JS 的 `jpeg-js`**，别引 `sharp`；WebP 不做。
