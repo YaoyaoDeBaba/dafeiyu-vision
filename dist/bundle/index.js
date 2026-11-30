@@ -3746,8 +3746,8 @@ function selfHealOf(args) {
   return { autoInstall: on(args.autoInstall), autoLogin: !off(args.autoLogin) };
 }
 var SELF_HEAL_PARAMS = {
-  autoInstall: { type: "boolean", description: "\u7F3A CLI \u65F6\u662F\u5426\u81EA\u52A8\u4E0B\u8F7D\u5E76\u5B89\u88C5\uFF08\u9ED8\u8BA4 false\uFF0C\u4E0D\u81EA\u52A8\u6267\u884C\u8FDC\u7AEF\u811A\u672C\uFF09\uFF1B\u7F3A CLI \u65F6\u4F20 true \u8BA9\u63D2\u4EF6\u88C5\u4E00\u6B21" },
-  autoLogin: { type: "boolean", description: "\u672A\u767B\u5F55\u65F6\u662F\u5426\u81EA\u52A8\u53D1\u8D77\u6388\u6743\uFF08\u9ED8\u8BA4 true\uFF09\uFF1B\u4F20 false \u53EA\u62A5\u544A" }
+  autoInstall: { type: "boolean", description: "\u7F3A CLI \u65F6\u81EA\u52A8\u5B89\u88C5\uFF08\u9ED8\u8BA4 false\uFF09" },
+  autoLogin: { type: "boolean", description: "\u672A\u767B\u5F55\u65F6\u81EA\u52A8\u53D1\u8D77\u6388\u6743\uFF08\u9ED8\u8BA4 true\uFF09" }
 };
 function sessionKeyOf(exec) {
   const record = exec && typeof exec === "object" ? exec : void 0;
@@ -3771,17 +3771,17 @@ function xyqTools(service, deps = {}) {
   return [
     {
       name: "generate_image",
-      description: "\u751F\u6210/\u7F16\u8F91\u56FE\u7247\u3002prompt \u5FC5\u987B\u662F\u7528\u6237\u539F\u59CB\u63CF\u8FF0\uFF1B\u53EF\u4F20\u53C2\u8003\u56FE\uFF08\u672C\u5730\u7EDD\u5BF9\u8DEF\u5F84\uFF09\u3002\u6309\u5F20\u6D88\u8017\u79EF\u5206\u3002\u7528\u6237\u6CA1\u6709\u660E\u786E\u8981\u6C42\u753B\u56FE\u65F6\u4E0D\u8981\u8C03\u7528\u3002\u901A\u9053\uFF1Achannel=xyq\uFF08\u9ED8\u8BA4\uFF0C\u5C0F\u4E91\u96C0\uFF0C\u8425\u9500\u6210\u7247/\u77ED\u5267 agent \u5168\u6D41\u7A0B\uFF09\u6216 channel=jimeng\uFF08\u5373\u68A6\uFF0C\u753B\u5E03/\u77ED\u5267 CLI\uFF09\u3002\u5373\u68A6\u901A\u9053\u9700\u8981\u672C\u673A\u5DF2\u88C5\u5373\u68A6 CLI \u4E14\u5728\u6D4F\u89C8\u5668\u91CC\u6388\u6743\u8FC7\uFF1B\u4E0D\u53EF\u7528\u65F6\u5DE5\u5177\u4F1A\u62A5\u4E2D\u6587\u539F\u56E0\u4E0E\u4E0B\u4E00\u6B65\u547D\u4EE4\u3002",
+      description: "\u751F\u6210/\u7F16\u8F91\u56FE\u7247\uFF08\u6309\u5F20\u8BA1\u79EF\u5206\uFF09\u3002\u8BE6\u89C1 skill dafeiyu-xyq\u3002",
       parameters: {
         type: "object",
         properties: {
-          prompt: { type: "string", description: "\u56FE\u7247\u63CF\u8FF0\uFF08\u7528\u6237\u539F\u8BDD\uFF0C\u4E0D\u8981\u6269\u5199\uFF09" },
-          model: { type: "string", description: "\u56FE\u7247\u6A21\u578B\u5B8C\u6574\u540D\u79F0\uFF08\u5148\u7528 xyq_models \u67E5 image \u5217\u8868\uFF09\uFF1B\u4E0D\u4F20\u5219\u7528\u8BBE\u7F6E\u91CC\u7684\u9ED8\u8BA4\u503C" },
-          images: { type: "array", items: { type: "string" }, description: "\u53C2\u8003\u56FE\u672C\u5730\u7EDD\u5BF9\u8DEF\u5F84\uFF0C\u53EF\u591A\u5F20" },
-          ratio: { type: "string", description: "\u6BD4\u4F8B\uFF08\u6A21\u578B\u8FD4\u56DE\u7684\u6570\u5B57\u679A\u4E3E\uFF0C\u5982 3 \u8868\u793A 9:16\uFF09" },
-          count: { type: "number", description: "\u751F\u6210\u6570\u91CF\uFF08\u53EF\u9009\uFF09" },
-          outDir: { type: "string", description: "\u4E0B\u8F7D\u76EE\u5F55\uFF1B\u9ED8\u8BA4 xyq_output" },
-          channel: { type: "string", enum: CHANNEL_ENUM, description: "\u751F\u6210\u901A\u9053\uFF1Axyq=\u5C0F\u4E91\u96C0\uFF08\u9ED8\u8BA4\uFF09\uFF0Cjimeng=\u5373\u68A6" },
+          prompt: { type: "string" },
+          model: { type: "string" },
+          images: { type: "array", items: { type: "string" } },
+          ratio: { type: "string" },
+          count: { type: "number" },
+          outDir: { type: "string" },
+          channel: { type: "string", enum: CHANNEL_ENUM },
           ...SELF_HEAL_PARAMS
         },
         required: ["prompt"]
@@ -3813,17 +3813,17 @@ function xyqTools(service, deps = {}) {
     },
     {
       name: "generate_video",
-      description: "\u751F\u6210\u89C6\u9891\uFF08\u652F\u6301\u53C2\u8003\u56FE/\u9996\u5C3E\u5E27\uFF09\u3002\u6309\u65F6\u957F\u8BA1\u8D39\uFF08\u4E91\u96C0 Seedance 2.0 Mini \u4F53\u9A8C\u7248\u7EA6 4 \u79EF\u5206/\u79D2\uFF09\u3002\u7528\u6237\u6CA1\u6709\u660E\u786E\u8981\u6C42\u751F\u6210\u89C6\u9891\u65F6\u4E0D\u8981\u8C03\u7528\uFF1B\u4E91\u96C0\u901A\u9053\u4E0B\u65F6\u957F\u4F1A\u88AB\u8BBE\u7F6E\u91CC\u7684\u4E0A\u9650\u622A\u65AD\u3002\u901A\u9053\uFF1Achannel=xyq\uFF08\u9ED8\u8BA4\uFF09\u6216 channel=jimeng\uFF08\u5373\u68A6\uFF0C\u77ED\u5267/\u753B\u5E03\uFF0C\u6309\u79D2\u6263\u79EF\u5206\u3001\u9700\u8981\u6D4F\u89C8\u5668\u6388\u6743\uFF09\u3002",
+      description: "\u751F\u6210\u89C6\u9891\uFF08\u6309\u79D2\u8BA1\u79EF\u5206\uFF0C\u5148 xyq_estimate\uFF09\u3002\u8BE6\u89C1 skill dafeiyu-xyq\u3002",
       parameters: {
         type: "object",
         properties: {
-          prompt: { type: "string", description: "\u89C6\u9891\u63CF\u8FF0\uFF08\u7528\u6237\u539F\u8BDD\uFF09" },
-          model: { type: "string", description: "\u89C6\u9891\u6A21\u578B key\uFF08\u5148\u7528 xyq_models \u67E5 video \u5217\u8868\uFF09\uFF1B\u4E0D\u4F20\u7528\u9ED8\u8BA4 Seedance_2.0_mini_lite" },
-          duration: { type: "number", description: "\u65F6\u957F\uFF08\u79D2\uFF0C4~30\uFF0C\u4F1A\u88AB\u8BBE\u7F6E\u4E0A\u9650\u622A\u65AD\uFF09" },
-          ratio: { type: "string", description: "\u6BD4\u4F8B\uFF0C\u5982 1:1 / 16:9 / 9:16" },
-          images: { type: "array", items: { type: "string" }, description: "\u53C2\u8003\u56FE\u672C\u5730\u7EDD\u5BF9\u8DEF\u5F84\uFF0C\u53EF\u591A\u5F20" },
-          outDir: { type: "string", description: "\u4E0B\u8F7D\u76EE\u5F55\uFF1B\u9ED8\u8BA4 xyq_output" },
-          channel: { type: "string", enum: CHANNEL_ENUM, description: "\u751F\u6210\u901A\u9053\uFF1Axyq=\u5C0F\u4E91\u96C0\uFF08\u9ED8\u8BA4\uFF09\uFF0Cjimeng=\u5373\u68A6" },
+          prompt: { type: "string" },
+          model: { type: "string" },
+          duration: { type: "number" },
+          ratio: { type: "string" },
+          images: { type: "array", items: { type: "string" } },
+          outDir: { type: "string" },
+          channel: { type: "string", enum: CHANNEL_ENUM },
           ...SELF_HEAL_PARAMS
         },
         required: ["prompt"]
@@ -3854,7 +3854,7 @@ function xyqTools(service, deps = {}) {
     },
     {
       name: "xyq_balance",
-      description: "\u67E5\u8BE2\u751F\u6210\u989D\u5EA6\uFF1A\u4E24\u6761\u901A\u9053\u5404\u62A5\u4E00\u6BB5\uFF08\u5C0F\u4E91\u96C0\u79EF\u5206 / \u5373\u68A6\u79EF\u5206\uFF09\u3002\u751F\u6210\u524D\u5148\u67E5\uFF0C\u907F\u514D\u4F59\u989D\u4E0D\u8DB3\uFF1B\u67D0\u4E00\u6761\u4E0D\u53EF\u7528\u53EA\u5F71\u54CD\u5B83\u81EA\u5DF1\uFF08\u4F1A\u5199\u660E\u539F\u56E0\u4E0E\u4E0B\u4E00\u6B65\uFF09\u3002",
+      description: "\u67E5\u989D\u5EA6\uFF1A\u4E24\u6761\u901A\u9053\u5404\u62A5\u4E00\u6BB5\uFF08\u4E0D\u53EF\u7528\u53EA\u5F71\u54CD\u81EA\u5DF1\uFF09\u3002",
       parameters: { type: "object", properties: { ...SELF_HEAL_PARAMS } },
       output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
       timeoutMs: 18e4,
@@ -3868,12 +3868,12 @@ function xyqTools(service, deps = {}) {
     },
     {
       name: "xyq_models",
-      description: "\u67E5\u8BE2\u53EF\u7528\u6A21\u578B\uFF08type=video \u6216 image\uFF09\u3002\u751F\u56FE/\u751F\u89C6\u9891\u524D\u7528\u5B83\u786E\u8BA4\u6A21\u578B\u540D\uFF08\u4E24\u6761\u901A\u9053\u7684\u6A21\u578B\u540D\u4E0D\u901A\u7528\uFF0C\u5148\u5B9A\u901A\u9053\u518D\u67E5\uFF09\u3002",
+      description: "\u67E5\u53EF\u7528\u6A21\u578B\uFF08\u5148\u5B9A\u901A\u9053\uFF0C\u4E24\u8FB9\u6A21\u578B\u540D\u4E0D\u901A\u7528\uFF09\u3002",
       parameters: {
         type: "object",
         properties: {
-          type: { type: "string", enum: ["video", "image"], description: "\u6A21\u578B\u7C7B\u578B" },
-          channel: { type: "string", enum: CHANNEL_ENUM, description: "\u901A\u9053\uFF1Axyq=\u5C0F\u4E91\u96C0\uFF08\u9ED8\u8BA4\uFF09\uFF0Cjimeng=\u5373\u68A6" },
+          type: { type: "string", enum: ["video", "image"], description: "\u7C7B\u578B" },
+          channel: { type: "string", enum: CHANNEL_ENUM },
           ...SELF_HEAL_PARAMS
         },
         required: ["type"]
@@ -3896,16 +3896,16 @@ function xyqTools(service, deps = {}) {
        * 短剧通道包 `jimeng-novel credit estimate`；画布通道传 `nodeIds` 复用 `node quote`。
        */
       name: "xyq_estimate",
-      description: "\u4E8B\u524D\u62A5\u4EF7\uFF1A\u8DD1\u4E4B\u524D\u5148\u770B\u8981\u82B1\u591A\u5C11\u79EF\u5206\u3002type=image|video\u3001model=\u6A21\u578B key\uFF08\u5148\u7528 xyq_models \u67E5\uFF09\u3001duration=\u89C6\u9891\u79D2\u6570\u3002\u9ED8\u8BA4\u8D70\u5373\u68A6\u77ED\u5267\u901A\u9053\uFF08`credit estimate`\uFF09\uFF1B\u4F20 `nodeIds`\uFF08\u914D `canvasId`\uFF09\u5219\u62A5\u753B\u5E03\u8282\u70B9\u4EF7\uFF08`node quote`\uFF09\u3002\u5C0F\u4E91\u96C0\u901A\u9053\u6CA1\u6709\u4E8B\u524D\u62A5\u4EF7\u63A5\u53E3\uFF0C\u53EA\u56DE\u4F59\u989D\u53E3\u5F84\u3002\u89C6\u9891\u5F88\u8D35\uFF08\u5B9E\u6D4B 4 \u79D2 76 \u79EF\u5206\uFF09\uFF0C\u751F\u6210\u89C6\u9891\u524D\u52A1\u5FC5\u5148\u8C03\u4E00\u6B21\u3002",
+      description: "\u4E8B\u524D\u62A5\u4EF7\uFF08\u79EF\u5206\uFF09\uFF1B\u4E91\u96C0\u65E0\u62A5\u4EF7\u63A5\u53E3\u4F1A\u62D2\u7EDD\u3002\u8BE6\u89C1 skill dafeiyu-xyq\u3002",
       parameters: {
         type: "object",
         properties: {
-          type: { type: "string", enum: ["image", "video"], description: "\u56FE\u7247\u8FD8\u662F\u89C6\u9891" },
-          model: { type: "string", description: "\u6A21\u578B key\uFF08\u4E24\u6761\u901A\u9053\u4E0D\u901A\u7528\uFF0C\u5148\u7528 xyq_models \u67E5\uFF09" },
-          duration: { type: "number", description: "\u89C6\u9891\u7528\uFF1A\u79D2\u6570\uFF08\u4E0D\u4F20\u6309 4 \u79D2\u4F30\uFF09" },
-          channel: { type: "string", enum: CHANNEL_ENUM, description: "\u901A\u9053\uFF1Axyq=\u5C0F\u4E91\u96C0\uFF08\u9ED8\u8BA4\uFF09\uFF0Cjimeng=\u5373\u68A6" },
-          canvasId: { type: "string", description: "\u753B\u5E03\u7528\uFF1AprojectId\uFF08\u4E0E nodeIds \u4E00\u8D77\u4F20\u624D\u8D70\u753B\u5E03\u62A5\u4EF7\uFF09" },
-          nodeIds: { type: "array", items: { type: "string" }, description: "\u753B\u5E03\u7528\uFF1A\u8282\u70B9 id\uFF08\u4F20\u4E86\u5C31\u8D70 node quote\uFF09" }
+          type: { type: "string", enum: ["image", "video"], description: "\u56FE\u6216\u89C6\u9891" },
+          model: { type: "string" },
+          duration: { type: "number" },
+          channel: { type: "string", enum: CHANNEL_ENUM },
+          canvasId: { type: "string" },
+          nodeIds: { type: "array", items: { type: "string" } }
         },
         required: ["type", "model"]
       },
@@ -4676,26 +4676,26 @@ function canvasTools(service, deps = {}) {
   return [
     {
       name: "xyq_canvas",
-      description: '\u5373\u68A6**\u753B\u5E03**\u64CD\u4F5C\uFF08\u53EA\u8BFB\uFF09\uFF1Aaction=status \u67E5\u767B\u5F55\u6001\uFF1Bcanvases \u5217\u753B\u5E03\uFF08projectId/name/webUrl\uFF09\uFF1Bcurrent \u770B\u5F53\u524D\u753B\u5E03\uFF1Bnodes \u5217\u753B\u5E03\u91CC\u7684\u8282\u70B9\uFF08nodeId/type/title/status\uFF0C\u53EF\u5E26 canvasId/type/status/query/limit/offset\uFF09\uFF1Blogin \u53D1\u8D77\u6D4F\u89C8\u5668\u6388\u6743\u5E76**\u5728\u540C\u4E00\u6B21\u8C03\u7528\u91CC\u7B49\u5230 120 \u79D2**\uFF08\u753B\u5E03\u7684 device flow \u5FC5\u987B\u6709\u4EBA\u8F6E\u8BE2\u624D\u4F1A\u843D\u51ED\u8BC1\uFF0C\u53EA\u53D1\u94FE\u63A5\u7B49\u4E8E\u6CA1\u767B\uFF09\u3002\u4E0E `generate_image`/`generate_video` \u7684 channel=jimeng \u4E0D\u540C\uFF1A\u90A3\u6761\u662F"\u4E00\u6B21\u6027\u51FA\u56FE/\u51FA\u7247"\uFF0C\u8FD9\u6761\u662F"\u753B\u5E03\u5DE5\u7A0B"\u5165\u53E3\u3002\u753B\u5E03\u6CA1\u767B\u5F55\u65F6\u5148 action=login \u62FF\u94FE\u63A5\u7ED9\u7528\u6237\u70B9\uFF0C\u70B9\u5B8C\u518D\u8C03\u4E00\u6B21 status \u786E\u8BA4\u3002',
+      description: "\u5373\u68A6\u753B\u5E03\uFF1A\u53EA\u8BFB\u67E5\u753B\u5E03/\u8282\u70B9\uFF1B\u5199\u64CD\u4F5C\uFF08create/node/run/delete\uFF09\u5FC5\u987B confirm:true\u3002\u8BE6\u89C1 skill dafeiyu-xyq\u3002",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: [...ACTIONS], description: "\u8981\u505A\u4EC0\u4E48\uFF1Astatus / canvases / current / nodes / login" },
-          canvasId: { type: "string", description: "nodes \u7528\uFF1A\u753B\u5E03 projectId\uFF08\u4E0D\u4F20\u5219\u7528\u5F53\u524D\u753B\u5E03\uFF09" },
-          type: { type: "string", description: "nodes \u7528\uFF1A\u8282\u70B9\u7C7B\u578B image / video / audio / text \u2026" },
-          status: { type: "string", description: "nodes \u7528\uFF1A\u8FD0\u884C\u72B6\u6001 empty / running / success / failed \u2026" },
-          query: { type: "string", description: "nodes \u7528\uFF1A\u6309\u6807\u9898/\u63CF\u8FF0/prompt \u6587\u672C\u5339\u914D" },
-          limit: { type: "number", description: "nodes \u7528\uFF1A\u5355\u9875\u6761\u6570\uFF081~50\uFF0C\u9ED8\u8BA4 20\uFF09" },
-          offset: { type: "number", description: "nodes \u7528\uFF1A\u5206\u9875\u504F\u79FB\uFF080~1000\uFF09" },
-          name: { type: "string", description: "create-canvas \u7528\uFF1A\u753B\u5E03\u540D\uFF08\u5EFA\u8BAE\u5E26\u65E5\u671F\uFF0C\u4FBF\u4E8E\u4E8B\u540E\u6E05\u7406\uFF09" },
-          model: { type: "string", description: 'node-create \u7528\uFF1A\u56FE\u7247\u6A21\u578B key\uFF08xyq_models({type:"image",channel:"jimeng"})\uFF09' },
-          prompt: { type: "string", description: "node-create \u7528\uFF1A\u5B8C\u6574\u63D0\u793A\u8BCD" },
-          count: { type: "number", description: "node-create \u7528\uFF1A\u751F\u6210\u5F20\u6570\uFF08\u6309\u6A21\u578B\u652F\u6301\u8303\u56F4\uFF09" },
-          mode: { type: "string", enum: ["t2i", "i2i"], description: "node-create \u7528\uFF1A\u6587\u751F\u56FE/\u56FE\u751F\u56FE\uFF08\u9ED8\u8BA4 t2i\uFF09" },
-          nodeIds: { type: "array", items: { type: "string" }, description: "node-quote / node-run \u7528\uFF1A\u8282\u70B9 id \u5217\u8868" },
-          resourceIds: { type: "array", items: { type: "string" }, description: "node-download \u7528\uFF1A\u8D44\u6E90 id \u5217\u8868\uFF08node-run \u56DE\u7684\u90A3\u4E32\uFF09" },
-          confirm: { type: "boolean", description: "\u5199\u64CD\u4F5C\u5F00\u5173\uFF1Acreate-canvas / node-create / node-run / node-delete / canvas-delete \u5FC5\u987B\u663E\u5F0F\u4F20 true \u624D\u4F1A\u6267\u884C\uFF08\u9ED8\u8BA4\u4E0D\u6267\u884C\uFF09" },
-          force: { type: "boolean", description: "canvas-delete \u7528\uFF1ACLI \u65E0\u5220\u9664\u753B\u5E03\u547D\u4EE4\uFF0C\u6B64\u9879\u53EA\u7528\u4E8E\u8BED\u4E49\u5BF9\u9F50\uFF08\u5F53\u524D\u4E0D\u6539\u53D8\u7ED3\u679C\uFF09" }
+          action: { type: "string", enum: [...ACTIONS], description: "\u52A8\u4F5C" },
+          canvasId: { type: "string" },
+          type: { type: "string" },
+          status: { type: "string" },
+          query: { type: "string" },
+          limit: { type: "number" },
+          offset: { type: "number" },
+          name: { type: "string" },
+          model: { type: "string" },
+          prompt: { type: "string" },
+          count: { type: "number" },
+          mode: { type: "string", enum: ["t2i", "i2i"], description: "t2i/i2i" },
+          nodeIds: { type: "array", items: { type: "string" } },
+          resourceIds: { type: "array", items: { type: "string" } },
+          confirm: { type: "boolean" },
+          force: { type: "boolean" }
         },
         required: ["action"]
       },

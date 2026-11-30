@@ -21,31 +21,26 @@ export function canvasTools(service: CanvasService, deps: { maxCredits?: number 
   return [
     {
       name: 'xyq_canvas',
-      description:
-        '即梦**画布**操作（只读）：action=status 查登录态；canvases 列画布（projectId/name/webUrl）；current 看当前画布；' +
-        'nodes 列画布里的节点（nodeId/type/title/status，可带 canvasId/type/status/query/limit/offset）；' +
-        'login 发起浏览器授权并**在同一次调用里等到 120 秒**（画布的 device flow 必须有人轮询才会落凭证，只发链接等于没登）。' +
-        '与 `generate_image`/`generate_video` 的 channel=jimeng 不同：那条是"一次性出图/出片"，这条是"画布工程"入口。' +
-        '画布没登录时先 action=login 拿链接给用户点，点完再调一次 status 确认。',
-      parameters: {
-        type: 'object',
-        properties: {
-          action: { type: 'string', enum: [...ACTIONS], description: '要做什么：status / canvases / current / nodes / login' },
-          canvasId: { type: 'string', description: 'nodes 用：画布 projectId（不传则用当前画布）' },
-          type: { type: 'string', description: 'nodes 用：节点类型 image / video / audio / text …' },
-          status: { type: 'string', description: 'nodes 用：运行状态 empty / running / success / failed …' },
-          query: { type: 'string', description: 'nodes 用：按标题/描述/prompt 文本匹配' },
-          limit: { type: 'number', description: 'nodes 用：单页条数（1~50，默认 20）' },
-          offset: { type: 'number', description: 'nodes 用：分页偏移（0~1000）' },
-          name: { type: 'string', description: 'create-canvas 用：画布名（建议带日期，便于事后清理）' },
-          model: { type: 'string', description: 'node-create 用：图片模型 key（xyq_models({type:"image",channel:"jimeng"})）' },
-          prompt: { type: 'string', description: 'node-create 用：完整提示词' },
-          count: { type: 'number', description: 'node-create 用：生成张数（按模型支持范围）' },
-          mode: { type: 'string', enum: ['t2i', 'i2i'], description: 'node-create 用：文生图/图生图（默认 t2i）' },
-          nodeIds: { type: 'array', items: { type: 'string' }, description: 'node-quote / node-run 用：节点 id 列表' },
-          resourceIds: { type: 'array', items: { type: 'string' }, description: 'node-download 用：资源 id 列表（node-run 回的那串）' },
-          confirm: { type: 'boolean', description: '写操作开关：create-canvas / node-create / node-run / node-delete / canvas-delete 必须显式传 true 才会执行（默认不执行）' },
-          force: { type: 'boolean', description: 'canvas-delete 用：CLI 无删除画布命令，此项只用于语义对齐（当前不改变结果）' },
+        description: '即梦画布：只读查画布/节点；写操作（create/node/run/delete）必须 confirm:true。详见 skill dafeiyu-xyq。',
+        parameters: {
+          type: 'object',
+          properties: {
+            action: { type: 'string', enum: [...ACTIONS], description: '动作' },
+            canvasId: { type: 'string' },
+            type: { type: 'string' },
+            status: { type: 'string' },
+            query: { type: 'string' },
+            limit: { type: 'number' },
+            offset: { type: 'number' },
+            name: { type: 'string' },
+            model: { type: 'string' },
+            prompt: { type: 'string' },
+            count: { type: 'number' },
+            mode: { type: 'string', enum: ['t2i', 'i2i'], description: 't2i/i2i' },
+            nodeIds: { type: 'array', items: { type: 'string' } },
+            resourceIds: { type: 'array', items: { type: 'string' } },
+            confirm: { type: 'boolean' },
+          force: { type: 'boolean' },
         },
         required: ['action'],
       },

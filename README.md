@@ -702,3 +702,22 @@ xyq_estimate({ type: 'image'|'video', model: '<key>', duration?, channel?, canva
 1. `ctx.get('tools')` **晚到 5 秒**时，`generate_image`（以及 `xyq_canvas`）仍然注册成功；
 2. 一直等不到 ⇒ 到点收手，`probe.tools` 里是 `no-tools` 且留了中文日志（不会无限挂着）；
 3. 测试用 `toolsPollMs` / `toolsWaitMs` 注入更短的间隔，不用真等 30 秒。
+
+## 十九、工具声明瘦身（0.12.2，**只压描述，工具名与行为未变**）
+
+system prompt 每一步都会重发全部工具声明，这七个原本合计约 4,950 字符（≈2,000 token/步）。这一版只做「压描述」：
+
+- 每个工具的描述压成**一行** + 「详见 skill dafeiyu-xyq」（原来是把 skill 的内容又抄了一遍）；
+- **参数 description 全部去掉**（`prompt` / `model` / `channel` / `confirm` 这类名字本身自解释，语义与示例都在 skill 里）；
+- `channel` / `type` 的 enum 保留（结构有用），冗余描述删掉；
+- `xyq_canvas` 那段 5 行说明压成一行。
+
+**没有合并 `generate_image` / `generate_video`**：工具名是公开契约（SKILL、README、别的会话都在引用），改名要同步改 skill/文档/提示词，任何一处漏掉就是「工具不存在」事故。那 290 字符（≈170 token/步）不值这个风险。
+
+| 项 | 数值 |
+|---|---|
+| 压缩前（本仓尺子：`{name,description,parameters,output.schema}` 的 JSON 长度） | 6,126 |
+| 压缩后 | **3,454**（−43.6%） |
+| 折算到宿主会话日志的读数（≈×0.81） | ≈2,790 |
+
+行为判据（都没动）：`xyq_canvas` 写操作仍要 `confirm:true`；`xyq_estimate` 对 `channel=xyq` 仍如实拒绝；`npm test` 127/127。

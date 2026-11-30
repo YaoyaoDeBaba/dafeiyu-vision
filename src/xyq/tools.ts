@@ -57,8 +57,8 @@ function selfHealOf(args: Record<string, unknown>): { autoInstall: boolean; auto
 }
 
 const SELF_HEAL_PARAMS = {
-  autoInstall: { type: 'boolean', description: '缺 CLI 时是否自动下载并安装（默认 false，不自动执行远端脚本）；缺 CLI 时传 true 让插件装一次' },
-  autoLogin: { type: 'boolean', description: '未登录时是否自动发起授权（默认 true）；传 false 只报告' },
+  autoInstall: { type: 'boolean', description: '缺 CLI 时自动安装（默认 false）' },
+  autoLogin: { type: 'boolean', description: '未登录时自动发起授权（默认 true）' },
 }
 
 function sessionKeyOf(exec: unknown): string {
@@ -86,21 +86,17 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
   return [
     {
       name: 'generate_image',
-      description:
-        '生成/编辑图片。prompt 必须是用户原始描述；可传参考图（本地绝对路径）。按张消耗积分。' +
-        '用户没有明确要求画图时不要调用。' +
-        '通道：channel=xyq（默认，小云雀，营销成片/短剧 agent 全流程）或 channel=jimeng（即梦，画布/短剧 CLI）。' +
-        '即梦通道需要本机已装即梦 CLI 且在浏览器里授权过；不可用时工具会报中文原因与下一步命令。',
+      description: '生成/编辑图片（按张计积分）。详见 skill dafeiyu-xyq。',
       parameters: {
         type: 'object',
         properties: {
-          prompt: { type: 'string', description: '图片描述（用户原话，不要扩写）' },
-          model: { type: 'string', description: '图片模型完整名称（先用 xyq_models 查 image 列表）；不传则用设置里的默认值' },
-          images: { type: 'array', items: { type: 'string' }, description: '参考图本地绝对路径，可多张' },
-          ratio: { type: 'string', description: '比例（模型返回的数字枚举，如 3 表示 9:16）' },
-          count: { type: 'number', description: '生成数量（可选）' },
-          outDir: { type: 'string', description: '下载目录；默认 xyq_output' },
-          channel: { type: 'string', enum: CHANNEL_ENUM, description: '生成通道：xyq=小云雀（默认），jimeng=即梦' },
+          prompt: { type: 'string' },
+          model: { type: 'string' },
+          images: { type: 'array', items: { type: 'string' } },
+          ratio: { type: 'string' },
+          count: { type: 'number' },
+          outDir: { type: 'string' },
+          channel: { type: 'string', enum: CHANNEL_ENUM },
           ...SELF_HEAL_PARAMS,
         },
         required: ['prompt'],
@@ -132,20 +128,17 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
     },
     {
       name: 'generate_video',
-      description:
-        '生成视频（支持参考图/首尾帧）。按时长计费（云雀 Seedance 2.0 Mini 体验版约 4 积分/秒）。' +
-        '用户没有明确要求生成视频时不要调用；云雀通道下时长会被设置里的上限截断。' +
-        '通道：channel=xyq（默认）或 channel=jimeng（即梦，短剧/画布，按秒扣积分、需要浏览器授权）。',
+      description: '生成视频（按秒计积分，先 xyq_estimate）。详见 skill dafeiyu-xyq。',
       parameters: {
         type: 'object',
         properties: {
-          prompt: { type: 'string', description: '视频描述（用户原话）' },
-          model: { type: 'string', description: '视频模型 key（先用 xyq_models 查 video 列表）；不传用默认 Seedance_2.0_mini_lite' },
-          duration: { type: 'number', description: '时长（秒，4~30，会被设置上限截断）' },
-          ratio: { type: 'string', description: '比例，如 1:1 / 16:9 / 9:16' },
-          images: { type: 'array', items: { type: 'string' }, description: '参考图本地绝对路径，可多张' },
-          outDir: { type: 'string', description: '下载目录；默认 xyq_output' },
-          channel: { type: 'string', enum: CHANNEL_ENUM, description: '生成通道：xyq=小云雀（默认），jimeng=即梦' },
+          prompt: { type: 'string' },
+          model: { type: 'string' },
+          duration: { type: 'number' },
+          ratio: { type: 'string' },
+          images: { type: 'array', items: { type: 'string' } },
+          outDir: { type: 'string' },
+          channel: { type: 'string', enum: CHANNEL_ENUM },
           ...SELF_HEAL_PARAMS,
         },
         required: ['prompt'],
@@ -176,9 +169,7 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
     },
     {
       name: 'xyq_balance',
-      description:
-        '查询生成额度：两条通道各报一段（小云雀积分 / 即梦积分）。生成前先查，避免余额不足；' +
-        '某一条不可用只影响它自己（会写明原因与下一步）。',
+      description: '查额度：两条通道各报一段（不可用只影响自己）。',
       parameters: { type: 'object', properties: { ...SELF_HEAL_PARAMS } },
       output: { schema: { type: 'string' }, render: (_args: unknown, value: unknown) => [{ type: 'text', text: String(value) }] },
       timeoutMs: 180_000,
@@ -192,13 +183,12 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
     },
     {
       name: 'xyq_models',
-      description:
-        '查询可用模型（type=video 或 image）。生图/生视频前用它确认模型名（两条通道的模型名不通用，先定通道再查）。',
+      description: '查可用模型（先定通道，两边模型名不通用）。',
       parameters: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['video', 'image'], description: '模型类型' },
-          channel: { type: 'string', enum: CHANNEL_ENUM, description: '通道：xyq=小云雀（默认），jimeng=即梦' },
+          type: { type: 'string', enum: ['video', 'image'], description: '类型' },
+          channel: { type: 'string', enum: CHANNEL_ENUM },
           ...SELF_HEAL_PARAMS,
         },
         required: ['type'],
@@ -221,19 +211,16 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
        * 短剧通道包 `jimeng-novel credit estimate`；画布通道传 `nodeIds` 复用 `node quote`。
        */
       name: 'xyq_estimate',
-      description:
-        '事前报价：跑之前先看要花多少积分。type=image|video、model=模型 key（先用 xyq_models 查）、duration=视频秒数。' +
-        '默认走即梦短剧通道（`credit estimate`）；传 `nodeIds`（配 `canvasId`）则报画布节点价（`node quote`）。' +
-        '小云雀通道没有事前报价接口，只回余额口径。视频很贵（实测 4 秒 76 积分），生成视频前务必先调一次。',
+      description: '事前报价（积分）；云雀无报价接口会拒绝。详见 skill dafeiyu-xyq。',
       parameters: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['image', 'video'], description: '图片还是视频' },
-          model: { type: 'string', description: '模型 key（两条通道不通用，先用 xyq_models 查）' },
-          duration: { type: 'number', description: '视频用：秒数（不传按 4 秒估）' },
-          channel: { type: 'string', enum: CHANNEL_ENUM, description: '通道：xyq=小云雀（默认），jimeng=即梦' },
-          canvasId: { type: 'string', description: '画布用：projectId（与 nodeIds 一起传才走画布报价）' },
-          nodeIds: { type: 'array', items: { type: 'string' }, description: '画布用：节点 id（传了就走 node quote）' },
+          type: { type: 'string', enum: ['image', 'video'], description: '图或视频' },
+          model: { type: 'string' },
+          duration: { type: 'number' },
+          channel: { type: 'string', enum: CHANNEL_ENUM },
+          canvasId: { type: 'string' },
+          nodeIds: { type: 'array', items: { type: 'string' } },
         },
         required: ['type', 'model'],
       },
