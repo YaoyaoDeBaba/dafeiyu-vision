@@ -115,3 +115,20 @@ recognize_image({
 
 - PNG（截图/豆包产物）可 zoom；JPEG/WebP 会回 warning 并跳过子图（根图分析不受影响）。
 - 要补 JPEG **只用纯 JS 的 `jpeg-js`**，别引 `sharp`；WebP 不做。
+
+## 默认档 = 结构化 JSON（0.14.0 起）
+
+`recognize_image` **不传 `format` 就是结构化**（元素清单 + 原图像素框 + 格子号 + 内容寻址缓存）；老式纯文本要**显式** `format:"text"`。
+
+```jsonc
+// ① 要坐标（默认档）
+recognize_image({ image_path: "C:/shots/a.png" })
+→ { ok, image:{sha256,width,height}, grid, elements:[{ box_px, center_px, cell }], cache }
+
+// ② 要纯文本
+recognize_image({ image_path: "C:/shots/a.png", format: "text" })
+→ 一段描述（含逐字转录）
+```
+
+**内部纪律**：面板预览、「【图片识别】」注入那条走的是**路由 → `service.recognize`**，不经过工具层，
+所以默认档翻转不影响它；以后任何需要纯文本的内部代码，一律直接调 `service.recognize` 或显式传 `format:"text"`，**不许靠默认值**。

@@ -80,7 +80,8 @@ test('工具：recognize_image 缺路径报人话；多传的参数要显形', a
   const file = path.join(tmpdir(), `dafeiyu-vision-tool-${process.pid}.png`)
   writeFileSync(file, Buffer.from('fake-bytes'))
   try {
-    const text = await recognize.execute({ image_path: file, extra: 1 })
+    // 0.14.0 起默认 json；这里验的是「多传参数显形」，走 text 档保持老行为
+    const text = await recognize.execute({ image_path: file, format: 'text', extra: 1 })
     assert.match(text, /红色圆形/)
     assert.match(text, /忽略未知参数：extra/)
   } finally {

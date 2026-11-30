@@ -23,8 +23,9 @@ export const SKILL_VERSION_FILE = '.dafeiyu-skill-version'
 export const VISION_GUIDE_FALLBACK = [
   '# 大肥鱼识图',
   '',
-  '调 `recognize_image({ image_path, prompt? })` 把本地图片交给外挂视觉模型（或本机已登录的网页版豆包/Gemini），',
-  '拿回文本描述后基于描述回答；不要声称自己看到了原图。',
+  '调 `recognize_image({ image_path, prompt? })` 把本地图片交给外挂视觉模型（或本机已登录的网页版豆包/Gemini）：',
+  '**默认返回结构化 JSON**（元素清单 + 原图像素框 + 格子号，带内容寻址缓存）；要老式纯文本描述传 `format:"text"`。',
+  '拿回结果后基于它回答；不要声称自己看到了原图。',
   '',
   '- `vision_web_status` 查网页版登录态；`vision_web_login` 弹窗让用户登录（需要人在电脑前）。',
   '- 报错原文照转给用户，别自己猜原因；完整指南见 skill `dafeiyu-vision`。',

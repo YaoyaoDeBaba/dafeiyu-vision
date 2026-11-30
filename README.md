@@ -109,7 +109,7 @@ export const name = 'dsh-vision-dafeiyu'
 npm install
 npm run typecheck   # 宿主面 + 浏览器面各一遍
 npm run build       # tsc → dist/ + dist/bundle/{index.js,client.cjs}
-npm test            # 构建 + 139 条判据
+npm test            # 构建 + 140 条判据
 npm run check       # 产物是否与源码同步（CI 用）
 ```
 
@@ -756,3 +756,13 @@ system prompt 每一步都会重发全部工具声明，这七个原本合计约
 - **真要补 JPEG**：用**纯 JS 的 `jpeg-js`**（MIT、无原生依赖、约 30KB），**不要引 `sharp`**（原生二进制，跨平台体积与安装风险大）。
 - **WebP 的 zoom 不做**：解码器复杂度与收益不成比例；WebP 输入照样能做根图结构化分析。
 - 这条是**决策记录**，不是 TODO：等真出现「必须放大 JPEG」的需求再动。
+
+## 二十一、0.14.0（破坏性）：识图默认档翻成结构化 JSON
+
+用户定稿：`recognize_image` 的 `format` **默认值改为 `"json"`**；老式纯文本要显式 `format:"text"`。
+
+- 工具描述首句改成「默认返回结构化 JSON（元素清单 + 原图像素框 + 格子号，带内容寻址缓存）」+「要老式纯文本描述就传 format:"text"」；
+- 系统提示段与 skill 兜底文案同步（不再说"返回详细文本描述"）；
+- **内部依赖已 grep 清点**：面板预览 / 「【图片识别】」注入都走 `/vision/recognize` 路由 → `service.recognize`，不经过工具层，**行为逐字未变**（新判据 `tests/vision-inject-path.test.ts` 钉住路由原样回文本）。
+
+判据：不传 `format` ⇒ 返回可 `JSON.parse` 且含 `elements`/`grid`/`cache`；`format:"text"` ⇒ 与旧夹具逐字一致（含「忽略未知参数」那行）；注入路径产物不变。

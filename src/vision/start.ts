@@ -55,7 +55,7 @@ export const VISION_SERVICE_NAME = 'dafeiyuVision'
  */
 const GUIDANCE = [
   '## 识图能力',
-  '你可以看懂图：调 `recognize_image({ image_path })` 把本地图片交给视觉能力，返回详细文本描述（含逐字转录），再基于描述回答。',
+  '你可以看懂图：调 `recognize_image({ image_path })` 把本地图片交给视觉能力，**默认返回结构化 JSON**（元素清单 + 原图像素框 + 格子号，带缓存）；要纯文本描述就传 `format:"text"`。',
   '用户说「看看这张图 / 这个截图 / 这报错什么意思」并给出图片路径时用它；用户已经贴图的话你收到的是「【图片识别】」开头的文本，直接用，不要声称你看到了原图。',
   '识图走哪一路（API / 网页版免 key / 两路合并）由设置页决定；报错先看原文，完整指南见 skill `dafeiyu-vision`，或调 `vision_guide`。',
   '排障两件套：`vision_web_status` 查网页版登录态，`vision_web_login` 弹窗让用户登录（需要人在电脑前）。',

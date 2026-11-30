@@ -168,18 +168,23 @@ test('判据3：zoom 换算（scale=3）逐像素相等、无容差', () => {
   assert.equal(root[3], 20 + 36 / 3)
 })
 
-test('判据4：不传 format 时与老行为逐字一致（纯文本 + 忽略未知参数那行）', async () => {
-  const h = setup(['一段普通描述', '一段普通描述', '一段普通描述'])
+test('判据4：默认返回结构化 JSON；显式 format:"text" 才与老行为逐字一致', async () => {
+  const h = setup([GOOD_JSON, '一段普通描述', '一段普通描述', '一段普通描述'])
   try {
-    const plain = await h.tool.execute({ image_path: h.file })
-    assert.equal(plain, '一段普通描述', '不传 format 时只回纯文本，一个字都不能多')
+    // 0.14.0：不传 format = 结构化
+    const raw = await h.tool.execute({ image_path: h.file })
+    const parsed = JSON.parse(raw) as { ok: boolean; elements?: unknown[]; grid?: { rows: number }; cache?: { hit: boolean } }
+    assert.equal(parsed.ok, true)
+    assert.ok(Array.isArray(parsed.elements) && parsed.elements.length > 0, '默认档必须有 elements')
+    assert.equal(parsed.grid?.rows, 4, '默认档必须有 grid')
+    assert.equal(typeof parsed.cache?.hit, 'boolean', '默认档必须有 cache 字段')
 
-    const withUnknown = await h.tool.execute({ image_path: h.file, weird: 1 })
+    // 显式 text 才回老式纯文本（逐字不变）
+    const plain = await h.tool.execute({ image_path: h.file, format: 'text' })
+    assert.equal(plain, '一段普通描述', 'format:text 时只回纯文本，一个字都不能多')
+
+    const withUnknown = await h.tool.execute({ image_path: h.file, format: 'text', weird: 1 })
     assert.equal(withUnknown, '一段普通描述\n\n（忽略未知参数：weird）', '老的那行提示要保持原样')
-
-    // format:"text" 也走老路
-    const explicitText = await h.tool.execute({ image_path: h.file, format: 'text' })
-    assert.equal(explicitText, '一段普通描述')
   } finally {
     h.cleanup()
   }

@@ -72,17 +72,17 @@ export function buildVisionTools(service: VisionService, deps: VisionToolsDeps):
     stringTool({
       name: 'recognize_image',
       description:
-        '把一张本地图片交给外挂视觉能力（API 模型或本机已登录的网页版豆包/Gemini），返回图片内容的详细文本描述，' +
-        '含逐字转录。用于看截图、照片、图表、UI、报错截图。' +
+        '默认返回**结构化 JSON**（元素清单 + 原图像素框 + 格子号，带内容寻址缓存）；要老式纯文本描述就传 format:"text"。' +
+        '用于看截图、照片、图表、UI、报错截图；text 档含逐字转录。' +
         '传 image_path（绝对路径）；prompt 可选，用于本次临时指令（例如"只抄报错那几行"），不传用设置页的默认识图提示词。' +
-        '网页版那一路单次 10~25 秒，别对同一张图连续重复调用；图片上限 20MB。' +
+        '网页版那一路单次 10~25 秒；图片上限 20MB。' +
         '不要用它回答"用户已经贴图给你"的场景——那种情况你收到的是「【图片识别】」开头的文本，直接用即可。',
       parameters: {
         type: 'object',
         properties: {
           image_path: { type: 'string', description: '图片文件的绝对路径（png/jpg/webp/gif/bmp）' },
           prompt: { type: 'string', description: '可选：本次识图的具体指令，覆盖默认识图提示词' },
-          format: { type: 'string', enum: ['text', 'json'], description: '默认 text（老行为）；json 才回结构化元素清单' },
+          format: { type: 'string', enum: ['text', 'json'], description: '默认 json（结构化元素清单）；text 才是老式纯文本' },
           mode: { type: 'string', enum: ['auto', 'ui', 'document', 'grounding', 'inventory'], description: '只看 json' },
           detail: { type: 'string', enum: ['brief', 'standard', 'verbose'], description: '只看 json' },
           grid: { type: 'object', properties: { rows: { type: 'number' }, cols: { type: 'number' } }, description: '只看 json' },
@@ -102,8 +102,8 @@ export function buildVisionTools(service: VisionService, deps: VisionToolsDeps):
         if (data.byteLength === 0) throw new Error(`图片文件是空的：${file}`)
         if (data.byteLength > 20 * 1024 * 1024) throw new Error(`图片太大（>20MB）：${file}`)
 
-        // format 不传 = 老行为（纯文本，含「忽略未知参数」那行），一个字都不能变
-        if (args.format !== 'json') {
+        // 0.14.0 起**默认 json**；显式 format:'text' 才走老式纯文本（行为与旧版逐字一致）
+        if (args.format === 'text') {
           // format 本身是已知键（'text'），别把它当未知参数报出来；其余 json 专属键在这条路上仍会显形
           const ignored = ignoredKeys(args, ['image_path', 'prompt', 'format'])
           const text = await service.recognize({
