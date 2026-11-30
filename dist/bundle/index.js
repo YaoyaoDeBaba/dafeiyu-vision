@@ -1,5 +1,5 @@
 // src/vision/start.ts
-import path6 from "node:path";
+import path8 from "node:path";
 import { readFileSync as readFileSync2 } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -183,16 +183,16 @@ function promptOf(config, image) {
   const custom = typeof image.prompt === "string" ? image.prompt.trim() : "";
   return custom !== "" ? custom : config.prompt;
 }
-function deepGet(value, path17) {
+function deepGet(value, path19) {
   let cursor = value;
-  for (const key of path17) {
+  for (const key of path19) {
     if (cursor === null || typeof cursor !== "object") return void 0;
     cursor = cursor[key];
   }
   return cursor;
 }
-function splitPath(path17) {
-  return String(path17 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
+function splitPath(path19) {
+  return String(path19 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
 }
 function textFrom(value) {
   if (typeof value === "string") return value.trim();
@@ -918,8 +918,8 @@ async function launchCdpBrowser(options) {
       try {
         const shot = await call("Page.captureScreenshot", { format: "png" }, 15e3);
         if (shot?.data) {
-          const fs12 = await import("node:fs");
-          fs12.writeFileSync(file, Buffer.from(shot.data, "base64"));
+          const fs13 = await import("node:fs");
+          fs13.writeFileSync(file, Buffer.from(shot.data, "base64"));
         }
       } catch {
       }
@@ -1797,7 +1797,714 @@ function createVisionService(dshHome, log, deps) {
 
 // src/vision/tools.ts
 import { readFile } from "node:fs/promises";
+
+// src/vision/recognize-json.ts
+import path6 from "node:path";
+
+// src/vision/image.ts
+import { deflateSync, inflateSync } from "node:zlib";
+var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+var PNG_CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+function toBox(width, height) {
+  if (!Number.isInteger(width) || !Number.isInteger(height)) return void 0;
+  if (width <= 0 || height <= 0) return void 0;
+  return { width, height };
+}
+function detectFormat(bytes) {
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return "png";
+  if (bytes.length >= 2 && bytes.readUInt8(0) === 255 && bytes.readUInt8(1) === 216) return "jpeg";
+  if (bytes.length >= 6) {
+    const magic = bytes.toString("latin1", 0, 6);
+    if (magic === "GIF87a" || magic === "GIF89a") return "gif";
+  }
+  if (bytes.length >= 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "webp";
+  if (bytes.length >= 2 && bytes.readUInt8(0) === 66 && bytes.readUInt8(1) === 77) return "bmp";
+  return "unknown";
+}
+function pngSize(bytes) {
+  if (bytes.length < 24) return void 0;
+  if (!bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return void 0;
+  if (bytes.toString("latin1", 12, 16) !== "IHDR") return void 0;
+  return toBox(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
+}
+function isSofMarker(marker) {
+  if (marker < 192 || marker > 207) return false;
+  return marker !== 196 && marker !== 200 && marker !== 204;
+}
+function jpegSize(bytes) {
+  let offset = 2;
+  while (offset + 3 < bytes.length) {
+    if (bytes.readUInt8(offset) !== 255) {
+      offset += 1;
+      continue;
+    }
+    let marker = bytes.readUInt8(offset + 1);
+    while (marker === 255 && offset + 2 < bytes.length) {
+      offset += 1;
+      marker = bytes.readUInt8(offset + 1);
+    }
+    if (marker === 1 || marker === 216 || marker >= 208 && marker <= 215) {
+      offset += 2;
+      continue;
+    }
+    if (marker === 217 || marker === 218) return void 0;
+    if (offset + 4 > bytes.length) return void 0;
+    const segmentLength = bytes.readUInt16BE(offset + 2);
+    if (segmentLength < 2) return void 0;
+    if (isSofMarker(marker)) {
+      if (offset + 9 > bytes.length) return void 0;
+      const height = bytes.readUInt16BE(offset + 5);
+      const width = bytes.readUInt16BE(offset + 7);
+      return toBox(width, height);
+    }
+    offset += 2 + segmentLength;
+  }
+  return void 0;
+}
+function gifSize(bytes) {
+  if (bytes.length < 10) return void 0;
+  const magic = bytes.toString("latin1", 0, 6);
+  if (magic !== "GIF87a" && magic !== "GIF89a") return void 0;
+  return toBox(bytes.readUInt16LE(6), bytes.readUInt16LE(8));
+}
+function webpSize(bytes) {
+  if (bytes.length < 16) return void 0;
+  const fourcc = bytes.toString("latin1", 12, 16);
+  if (fourcc === "VP8X") {
+    if (bytes.length < 30) return void 0;
+    return toBox(bytes.readUIntLE(24, 3) + 1, bytes.readUIntLE(27, 3) + 1);
+  }
+  if (fourcc === "VP8 ") {
+    if (bytes.length < 30) return void 0;
+    if (bytes.readUInt8(23) !== 157 || bytes.readUInt8(24) !== 1 || bytes.readUInt8(25) !== 42) return void 0;
+    return toBox(bytes.readUInt16LE(26) & 16383, bytes.readUInt16LE(28) & 16383);
+  }
+  if (fourcc === "VP8L") {
+    if (bytes.length < 25) return void 0;
+    if (bytes.readUInt8(20) !== 47) return void 0;
+    const bits = bytes.readUInt32LE(21);
+    return toBox((bits & 16383) + 1, (bits >>> 14 & 16383) + 1);
+  }
+  return void 0;
+}
+function bmpSize(bytes) {
+  if (bytes.length < 26) return void 0;
+  if (bytes.readUInt8(0) !== 66 || bytes.readUInt8(1) !== 77) return void 0;
+  return toBox(Math.abs(bytes.readInt32LE(18)), Math.abs(bytes.readInt32LE(22)));
+}
+function imageSize(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 2) return void 0;
+  try {
+    switch (detectFormat(bytes)) {
+      case "png":
+        return pngSize(bytes);
+      case "jpeg":
+        return jpegSize(bytes);
+      case "gif":
+        return gifSize(bytes);
+      case "webp":
+        return webpSize(bytes);
+      case "bmp":
+        return bmpSize(bytes);
+      default:
+        return void 0;
+    }
+  } catch {
+    return void 0;
+  }
+}
+var crcTable;
+function crc32(bytes) {
+  if (!crcTable) {
+    const table2 = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = (c & 1) !== 0 ? 3988292384 ^ c >>> 1 : c >>> 1;
+      table2[n] = c >>> 0;
+    }
+    crcTable = table2;
+  }
+  const table = crcTable;
+  let crc = 4294967295;
+  for (const byte of bytes) crc = crc >>> 8 ^ table[(crc ^ byte) & 255];
+  return (crc ^ 4294967295) >>> 0;
+}
+function pngChunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(data.length, 0);
+  const tail = Buffer.alloc(4);
+  tail.writeUInt32BE(crc32(body), 0);
+  return Buffer.concat([head, body, tail]);
+}
+function readPngChunks(bytes) {
+  const chunks = [];
+  let offset = 8;
+  while (offset + 8 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    const type = bytes.toString("latin1", offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    if (dataEnd + 4 > bytes.length) throw new Error(`PNG \u6570\u636E\u88AB\u622A\u65AD\uFF1Achunk\u300C${type}\u300D\u58F0\u660E ${length} \u5B57\u8282\u4F46\u6587\u4EF6\u4E0D\u591F\u957F`);
+    chunks.push({ type, data: bytes.subarray(dataStart, dataEnd) });
+    if (type === "IEND") break;
+    offset = dataEnd + 4;
+  }
+  return chunks;
+}
+function paeth(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+function unfilter(raw, width, height, bpp) {
+  const rowBytes = width * bpp;
+  const stride = rowBytes + 1;
+  if (raw.length < stride * height) {
+    throw new Error(`PNG \u50CF\u7D20\u6570\u636E\u4E0D\u591F\uFF1A\u8981\u6709 ${stride * height} \u5B57\u8282\uFF0C\u5B9E\u9645 ${raw.length} \u5B57\u8282`);
+  }
+  const out = Buffer.alloc(rowBytes * height);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw.readUInt8(y * stride);
+    const src = y * stride + 1;
+    const dst = y * rowBytes;
+    const upRow = dst - rowBytes;
+    for (let x = 0; x < rowBytes; x += 1) {
+      const value = raw.readUInt8(src + x);
+      const left = x >= bpp ? out.readUInt8(dst + x - bpp) : 0;
+      const up = y > 0 ? out.readUInt8(upRow + x) : 0;
+      const upLeft = y > 0 && x >= bpp ? out.readUInt8(upRow + x - bpp) : 0;
+      let decoded;
+      switch (filter) {
+        case 0:
+          decoded = value;
+          break;
+        case 1:
+          decoded = value + left;
+          break;
+        case 2:
+          decoded = value + up;
+          break;
+        case 3:
+          decoded = value + (left + up >> 1);
+          break;
+        case 4:
+          decoded = value + paeth(left, up, upLeft);
+          break;
+        default:
+          throw new Error(`PNG \u884C\u8FC7\u6EE4\u7C7B\u578B\u4E0D\u8BA4\u8BC6\uFF1A${filter}\uFF08\u53EA\u652F\u6301 0..4\uFF09`);
+      }
+      out.writeUInt8(decoded & 255, dst + x);
+    }
+  }
+  return out;
+}
+function clampInt(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+function cropPng(bytes, box) {
+  const format = detectFormat(bytes);
+  if (format !== "png") throw new Error(`\u88C1\u5207\u53EA\u652F\u6301 PNG\uFF0C\u6536\u5230\u7684\u662F ${format}`);
+  const chunks = readPngChunks(bytes);
+  const ihdr = chunks.find((chunk) => chunk.type === "IHDR");
+  if (!ihdr || ihdr.data.length < 13) throw new Error("PNG \u7F3A\u5C11 IHDR\uFF0C\u65E0\u6CD5\u88C1\u5207");
+  const width = ihdr.data.readUInt32BE(0);
+  const height = ihdr.data.readUInt32BE(4);
+  const bitDepth = ihdr.data.readUInt8(8);
+  const colorType = ihdr.data.readUInt8(9);
+  const interlace = ihdr.data.readUInt8(12);
+  if (width <= 0 || height <= 0) throw new Error(`PNG \u5C3A\u5BF8\u4E0D\u5408\u6CD5\uFF1A${width}x${height}`);
+  if (bitDepth !== 8) throw new Error(`\u88C1\u5207\u53EA\u652F\u6301 8 \u4F4D\u6DF1\u7684 PNG\uFF0C\u6536\u5230\u7684\u662F ${bitDepth} \u4F4D`);
+  const channels = PNG_CHANNELS[colorType];
+  if (channels === void 0) throw new Error(`\u88C1\u5207\u4E0D\u652F\u6301 PNG \u989C\u8272\u7C7B\u578B ${colorType}\uFF08\u53EA\u652F\u6301 0/2/3/4/6\uFF09`);
+  if (interlace !== 0) throw new Error("\u88C1\u5207\u4E0D\u652F\u6301\u9694\u884C\u626B\u63CF\uFF08interlace=1\uFF09\u7684 PNG");
+  const [bx1, by1, bx2, by2] = box;
+  for (const value of [bx1, by1, bx2, by2]) {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new Error(`\u88C1\u5207\u6846\u4E0D\u5408\u6CD5\uFF1A\u5750\u6807\u5FC5\u987B\u662F\u6709\u9650\u6570\u5B57\uFF0C\u6536\u5230\u300C${String(value)}\u300D`);
+    }
+  }
+  const x1 = clampInt(Math.floor(bx1), 0, width);
+  const y1 = clampInt(Math.floor(by1), 0, height);
+  const x2 = clampInt(Math.floor(bx2), 0, width);
+  const y2 = clampInt(Math.floor(by2), 0, height);
+  if (x2 <= x1 || y2 <= y1) {
+    throw new Error(`\u88C1\u5207\u6846\u4E0D\u5408\u6CD5\uFF1A[${bx1}, ${by1}, ${bx2}, ${by2}] \u5728\u56FE\uFF08${width}x${height}\uFF09\u5916\u6216\u5BBD\u9AD8\u4E3A 0`);
+  }
+  const cropWidth = x2 - x1;
+  const cropHeight = y2 - y1;
+  const idatParts = chunks.filter((chunk) => chunk.type === "IDAT").map((chunk) => chunk.data);
+  if (idatParts.length === 0) throw new Error("PNG \u7F3A\u5C11 IDAT\uFF0C\u65E0\u6CD5\u88C1\u5207");
+  const pixels = unfilter(inflateSync(Buffer.concat(idatParts)), width, height, channels);
+  const srcRowBytes = width * channels;
+  const dstRowBytes = cropWidth * channels;
+  const reencoded = Buffer.alloc((dstRowBytes + 1) * cropHeight);
+  for (let row = 0; row < cropHeight; row += 1) {
+    const dstRow = row * (dstRowBytes + 1);
+    reencoded.writeUInt8(0, dstRow);
+    const srcStart = (y1 + row) * srcRowBytes + x1 * channels;
+    pixels.copy(reencoded, dstRow + 1, srcStart, srcStart + dstRowBytes);
+  }
+  const ihdrData = Buffer.alloc(13);
+  ihdrData.writeUInt32BE(cropWidth, 0);
+  ihdrData.writeUInt32BE(cropHeight, 4);
+  ihdrData.writeUInt8(8, 8);
+  ihdrData.writeUInt8(colorType, 9);
+  ihdrData.writeUInt8(0, 10);
+  ihdrData.writeUInt8(0, 11);
+  ihdrData.writeUInt8(0, 12);
+  const paletteChunks = chunks.filter((chunk) => chunk.type === "PLTE" || chunk.type === "tRNS").map((chunk) => pngChunk(chunk.type, chunk.data));
+  if (colorType === 3 && paletteChunks.length === 0) throw new Error("PNG \u662F\u8C03\u8272\u677F\u56FE\uFF08colorType 3\uFF09\u4F46\u6CA1\u6709 PLTE");
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    pngChunk("IHDR", ihdrData),
+    ...paletteChunks,
+    pngChunk("IDAT", deflateSync(reencoded)),
+    pngChunk("IEND", Buffer.alloc(0))
+  ]);
+}
+
+// src/vision/geometry.ts
+function edge(i, length, count) {
+  return Math.round(i * length / count);
+}
+function cellNumber(row, col, cols) {
+  return row * cols + col + 1;
+}
+function computeGrid(size, rows = 4, cols = 4) {
+  const r = Math.min(64, Math.max(1, Math.round(rows)));
+  const c = Math.min(64, Math.max(1, Math.round(cols)));
+  const widthEdges = Array.from({ length: c + 1 }, (_, i) => edge(i, size.width, c));
+  const heightEdges = Array.from({ length: r + 1 }, (_, i) => edge(i, size.height, r));
+  return {
+    rows: r,
+    cols: c,
+    cell_size: [widthEdges[1] - widthEdges[0], heightEdges[1] - heightEdges[0]]
+  };
+}
+function cellBox(size, grid, n) {
+  const total = grid.rows * grid.cols;
+  if (!Number.isInteger(n) || n < 1 || n > total) throw new Error(`\u683C\u5B50\u7F16\u53F7\u4E0D\u5408\u6CD5\uFF1A${n}\uFF08\u8303\u56F4 1..${total}\uFF09`);
+  const index = n - 1;
+  const row = Math.floor(index / grid.cols);
+  const col = index % grid.cols;
+  const x1 = edge(col, size.width, grid.cols);
+  const x2 = edge(col + 1, size.width, grid.cols);
+  const y1 = edge(row, size.height, grid.rows);
+  const y2 = edge(row + 1, size.height, grid.rows);
+  return { box: [x1, y1, x2, y2], center: [(x1 + x2) / 2, (y1 + y2) / 2] };
+}
+function cellOfPoint(point, size, grid) {
+  const [px, py] = point;
+  const pick = (value, length, count) => {
+    for (let i = 0; i < count; i += 1) {
+      const start = edge(i, length, count);
+      const end = edge(i + 1, length, count);
+      const last = i === count - 1;
+      if (value >= start && (last ? value <= end : value < end)) return i;
+    }
+    return value < 0 ? 0 : count - 1;
+  };
+  return cellNumber(pick(py, size.height, grid.rows), pick(px, size.width, grid.cols), grid.cols);
+}
+function normalizeBox(raw, size) {
+  const values = Array.isArray(raw) ? raw.map((value) => Number(value)) : [];
+  if (values.length !== 4 || values.some((value) => !Number.isFinite(value))) return void 0;
+  const [ax, ay, bx, by] = values;
+  const x1 = Math.max(0, Math.min(size.width, Math.round(Math.min(ax, bx))));
+  const x2 = Math.max(0, Math.min(size.width, Math.round(Math.max(ax, bx))));
+  const y1 = Math.max(0, Math.min(size.height, Math.round(Math.min(ay, by))));
+  const y2 = Math.max(0, Math.min(size.height, Math.round(Math.max(ay, by))));
+  if (x2 <= x1 || y2 <= y1) return void 0;
+  return [x1, y1, x2, y2];
+}
+function centerOf(box) {
+  return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+}
+function areaOf(box) {
+  return (box[2] - box[0]) * (box[3] - box[1]);
+}
+function viewBoxToRoot(boxInView, origin, scale) {
+  if (!(scale > 0)) throw new Error(`scale \u5FC5\u987B\u662F\u6B63\u6570\uFF0C\u6536\u5230 ${scale}`);
+  const [ox, oy] = origin;
+  return [
+    ox + boxInView[0] / scale,
+    oy + boxInView[1] / scale,
+    ox + boxInView[2] / scale,
+    oy + boxInView[3] / scale
+  ];
+}
+
+// src/vision/cache.ts
+import fs5 from "node:fs";
+import path5 from "node:path";
+import crypto from "node:crypto";
+function sha256(data) {
+  return crypto.createHash("sha256").update(data).digest("hex");
+}
+function createVisionCache(deps) {
+  const ttlMs = deps.ttlMs ?? 24 * 60 * 60 * 1e3;
+  const now = deps.now ?? Date.now;
+  const inFlight = /* @__PURE__ */ new Map();
+  const fileOf = (key) => {
+    const keyHash = sha256(key);
+    return path5.join(deps.dir, keyHash.slice(0, 2), `${keyHash}.json`);
+  };
+  return {
+    async get(key) {
+      try {
+        const raw = await fs5.promises.readFile(fileOf(key), "utf8");
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.created_at !== "number" || parsed.value === void 0) return void 0;
+        const ageMs = now() - parsed.created_at;
+        if (ageMs < 0 || ageMs > ttlMs) return void 0;
+        return { value: parsed.value, ageMs };
+      } catch {
+        return void 0;
+      }
+    },
+    async set(key, value) {
+      try {
+        const file = fileOf(key);
+        await fs5.promises.mkdir(path5.dirname(file), { recursive: true });
+        const payload = JSON.stringify({ created_at: now(), key, value });
+        const tmp = `${file}.${process.pid}.tmp`;
+        await fs5.promises.writeFile(tmp, payload, "utf8");
+        await fs5.promises.rename(tmp, file);
+      } catch {
+      }
+    },
+    async remember(key, produce) {
+      const existing = inFlight.get(key);
+      if (existing !== void 0) {
+        const shared = await existing;
+        return { ...shared, deduped: true };
+      }
+      const task = (async () => {
+        const cached = await this.get(key);
+        if (cached !== void 0) return { value: cached.value, hit: true, ageMs: cached.ageMs, deduped: false };
+        const produced = await produce();
+        if (produced.cacheable) await this.set(key, produced.value);
+        return { value: produced.value, hit: false, ageMs: 0, deduped: false };
+      })();
+      inFlight.set(key, task);
+      try {
+        return await task;
+      } finally {
+        inFlight.delete(key);
+      }
+    },
+    clearInFlight() {
+      inFlight.clear();
+    }
+  };
+}
+
+// src/vision/structured.ts
+var VISION_SCHEMA_VERSION = 1;
+var MODES = ["auto", "ui", "document", "grounding", "inventory"];
+var DETAILS = ["brief", "standard", "verbose"];
+var SHAPE_HINT = `\u53EA\u8F93\u51FA\u4E00\u4E2A JSON \u5BF9\u8C61\uFF0C\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981 Markdown \u56F4\u680F\uFF1A
+{
+  "mode": "ui|document|grounding|inventory|other",
+  "caption": "\u4E00\u53E5\u8BDD\u8BF4\u8FD9\u5F20\u56FE\u662F\u4EC0\u4E48",
+  "layout": "\u7248\u9762/\u7ED3\u6784\u7684\u4E00\u53E5\u8BDD\u63CF\u8FF0",
+  "elements": [
+    {
+      "label": "\u5143\u7D20\u540D\uFF08\u5982 \u5173\u95ED\u6309\u94AE / \u6807\u9898 / \u8868\u683C\u7B2C3\u884C\uFF09",
+      "text": "\u5143\u7D20\u91CC\u7684\u6587\u5B57\uFF08\u6CA1\u6709\u5C31\u7A7A\u4E32\uFF09",
+      "confidence": 0.0-1.0,
+      "box": [x1, y1, x2, y2]
+    }
+  ]
+}
+"box" \u7528**\u539F\u56FE\u50CF\u7D20**\u3001\u5DE6\u4E0A\u89D2\u4E3A\u539F\u70B9\u3001\u534A\u5F00\u533A\u95F4\uFF1B\u6846\u8981\u8D34\u5408\u5143\u7D20\u672C\u8EAB\uFF0C\u4E0D\u8981\u7ED9\u6574\u5F20\u56FE\u3002`;
+function modeHint(mode) {
+  if (mode === "ui") return "\u8FD9\u662F\u754C\u9762\u622A\u56FE\uFF1A\u4F18\u5148\u5217\u53EF\u4EA4\u4E92\u5143\u7D20\uFF08\u6309\u94AE\u3001\u8F93\u5165\u6846\u3001\u83DC\u5355\u9879\u3001\u5F00\u5173\u3001\u56FE\u6807\u3001\u6807\u7B7E\u9875\uFF09\u3002";
+  if (mode === "document") return "\u8FD9\u662F\u6587\u6863/\u8868\u683C\u622A\u56FE\uFF1A\u4F18\u5148\u5217\u6807\u9898\u3001\u6BB5\u843D\u5757\u3001\u8868\u5934\u4E0E\u5173\u952E\u5355\u5143\u683C\u3002";
+  if (mode === "grounding") return "\u53EA\u505A\u300C\u76EE\u6807\u5B9A\u4F4D\u300D\uFF1A\u6309\u8C03\u7528\u65B9\u7ED9\u7684\u63D0\u793A\u8BCD\u627E\u51FA\u5BF9\u5E94\u5143\u7D20\uFF0C\u6846\u5C3D\u91CF\u7D27\u3002";
+  if (mode === "inventory") return "\u8FD9\u662F\u4E00\u5F20\u7D20\u6750/\u7269\u54C1\u6E05\u5355\uFF1A\u9010\u9879\u5217\u51FA\u6BCF\u4E2A\u53EF\u89C1\u5BF9\u8C61\u3002";
+  return "\u5148\u5224\u65AD\u8FD9\u662F\u754C\u9762\u3001\u6587\u6863\u3001\u8FD8\u662F\u81EA\u7136\u573A\u666F\uFF0C\u518D\u6309\u6700\u5408\u9002\u7684\u7C92\u5EA6\u5217\u5143\u7D20\u3002";
+}
+function detailHint(detail) {
+  if (detail === "brief") return "caption/layout \u5404\u4E00\u53E5\uFF0C\u5143\u7D20\u6700\u591A\u53D6\u6700\u91CD\u8981\u7684\u51E0\u4E2A\u3002";
+  if (detail === "verbose") return "caption/layout \u5199\u7EC6\u4E00\u4E9B\uFF08\u6BCF\u9879 1~3 \u53E5\uFF09\uFF0C\u5143\u7D20\u5C3D\u91CF\u5217\u5168\u3002";
+  return "caption/layout \u5404 1~2 \u53E5\uFF0C\u5143\u7D20\u5217\u4E3B\u8981\u5BF9\u8C61\u3002";
+}
+function buildStructuredPrompt(request) {
+  const lines = [
+    "\u4F60\u5728\u505A\u4E00\u6B21\u300C\u7ED3\u6784\u5316\u8BFB\u56FE\u300D\uFF1A\u628A\u56FE\u7247\u5185\u5BB9\u6574\u7406\u6210\u53EF\u5F15\u7528\u7684\u5143\u7D20\u6E05\u5355\u3002",
+    SHAPE_HINT,
+    modeHint(request.mode),
+    detailHint(request.detail),
+    `\u56FE\u7247\u88AB\u5212\u6210 ${request.grid.rows} \u884C \xD7 ${request.grid.cols} \u5217\uFF08\u884C\u4F18\u5148 1..${request.grid.rows * request.grid.cols}\uFF09\uFF0C\u4F60\u53EF\u4EE5\u7528\u5B83\u81EA\u67E5\u8986\u76D6\u5EA6\uFF0C\u4F46 box \u4ECD\u7136\u5FC5\u987B\u7ED9\u50CF\u7D20\u3002`,
+    `\u6700\u591A\u5217 ${request.maxElements} \u4E2A\u5143\u7D20\uFF1B\u6846\u5FC5\u987B\u843D\u5728\u56FE\u5185\u3002`
+  ];
+  const extra = (request.prompt ?? "").trim();
+  if (extra !== "") lines.push(`\u8C03\u7528\u65B9\u7684\u989D\u5916\u8981\u6C42\uFF08\u4F18\u5148\u6EE1\u8DB3\uFF09\uFF1A${extra}`);
+  return lines.join("\n");
+}
+var StructuredParseError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "StructuredParseError";
+  }
+};
+function extractJsonObject(text) {
+  const trimmed = String(text ?? "").trim();
+  if (trimmed === "") return void 0;
+  const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fence !== null && fence[1] !== void 0 ? fence[1].trim() : trimmed;
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) return void 0;
+  return body.slice(start, end + 1);
+}
+function parseStructured(text) {
+  const json3 = extractJsonObject(text);
+  if (json3 === void 0) throw new StructuredParseError("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE JSON \u5BF9\u8C61\uFF08\u627E\u4E0D\u5230\u6210\u5BF9\u7684\u5927\u62EC\u53F7\uFF09");
+  let raw;
+  try {
+    raw = JSON.parse(json3);
+  } catch (error) {
+    throw new StructuredParseError(`\u6A21\u578B\u8FD4\u56DE\u7684 JSON \u89E3\u6790\u5931\u8D25\uFF1A${String(error?.message ?? error).slice(0, 120)}`);
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new StructuredParseError("\u6A21\u578B\u8FD4\u56DE\u7684 JSON \u4E0D\u662F\u5BF9\u8C61");
+  const record = raw;
+  const elementsRaw = Array.isArray(record.elements) ? record.elements : [];
+  const elements = [];
+  for (const item of elementsRaw) {
+    if (item === null || typeof item !== "object") continue;
+    const element = item;
+    elements.push({
+      label: typeof element.label === "string" ? element.label.trim() : "",
+      text: typeof element.text === "string" ? element.text : "",
+      ...typeof element.confidence === "number" && Number.isFinite(element.confidence) ? { confidence: element.confidence } : {},
+      box: element.box
+    });
+  }
+  return {
+    ...typeof record.mode === "string" ? { mode: record.mode } : {},
+    caption: typeof record.caption === "string" ? record.caption.trim() : "",
+    layout: typeof record.layout === "string" ? record.layout.trim() : "",
+    elements
+  };
+}
+function assembleElements(input) {
+  const warnings = [];
+  const elements = [];
+  let dropped = 0;
+  for (const raw of input.parsed.elements) {
+    if (elements.length >= input.maxElements) break;
+    const box = normalizeBox(raw.box, input.size);
+    if (box === void 0) {
+      dropped += 1;
+      continue;
+    }
+    const center = centerOf(box);
+    elements.push({
+      id: `el_${elements.length + 1}`,
+      label: raw.label === "" ? "(\u672A\u547D\u540D\u5143\u7D20)" : raw.label,
+      text: raw.text,
+      ...raw.confidence === void 0 ? {} : { confidence: Math.max(0, Math.min(1, raw.confidence)) },
+      box_px: box,
+      center_px: center,
+      cell: cellOfPoint(center, input.size, input.grid),
+      area_px: areaOf(box),
+      source: "root"
+    });
+  }
+  if (dropped > 0) warnings.push(`\u6709 ${dropped} \u4E2A\u5143\u7D20\u7684\u6846\u4E0D\u5408\u6CD5\uFF08\u8D8A\u754C/\u9000\u5316\uFF09\uFF0C\u5DF2\u4E22\u5F03`);
+  if (input.parsed.elements.length > input.maxElements) {
+    warnings.push(`\u5143\u7D20\u8D85\u8FC7\u4E0A\u9650 ${input.maxElements}\uFF0C\u53EA\u4FDD\u7559\u4E86\u524D ${input.maxElements} \u4E2A`);
+  }
+  return { elements, warnings };
+}
+
+// src/vision/recognize-json.ts
 var MIME_BY_EXT = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp"
+};
+function mimeOfPath(file) {
+  const ext = String(file).split(".").pop()?.toLowerCase() ?? "";
+  return MIME_BY_EXT[ext] ?? "image/png";
+}
+function engineLabel(service) {
+  try {
+    const config = service.current();
+    const model = typeof config.model === "string" ? config.model : "";
+    const protocol = typeof config.protocol === "string" ? config.protocol : "";
+    const apiBase = typeof config.apiBase === "string" ? config.apiBase : "";
+    const webSite = typeof config.webSite === "string" ? config.webSite : "";
+    return `${protocol}|${model}|${apiBase}|web:${webSite}`;
+  } catch {
+    return "unknown";
+  }
+}
+function structuredCacheKey(input) {
+  const parts = [
+    `img:${input.fileSha}`,
+    `engine:${input.engine}`,
+    `mode:${input.mode}`,
+    `detail:${input.detail}`,
+    `prompt:${sha256(input.prompt)}`,
+    `schema:${VISION_SCHEMA_VERSION}`,
+    `grid:${input.grid.rows}x${input.grid.cols}`,
+    `zoom:${input.zoom === void 0 ? "none" : JSON.stringify(input.zoom)}`
+  ];
+  return parts.join("|");
+}
+async function askJson(service, image, promptText) {
+  let lastError;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const text = await service.recognize({ base64: image.base64, mime: image.mime, prompt: promptText });
+      return { parsed: parseStructured(text), attempts: attempt };
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof StructuredParseError)) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new StructuredParseError("\u6A21\u578B\u4E24\u6B21\u90FD\u6CA1\u7ED9\u51FA\u53EF\u89E3\u6790\u7684 JSON");
+}
+async function runStructuredRecognition(deps, input) {
+  const size = imageSize(input.bytes);
+  if (size === void 0) {
+    return { ok: false, error: `\u8BA4\u4E0D\u51FA\u56FE\u7247\u5C3A\u5BF8\uFF08\u53EF\u80FD\u4E0D\u662F png/jpeg/gif/webp/bmp\uFF09\uFF1A${input.file}` };
+  }
+  const fileSha = sha256(input.bytes);
+  const grid = computeGrid(size, input.grid.rows, input.grid.cols);
+  const engine = engineLabel(deps.service);
+  const cacheDir = deps.cacheDir ?? path6.resolve(deps.service.dir, "..", "vision-cache");
+  const cache = createVisionCache({ dir: cacheDir, ...deps.cacheTtlMs === void 0 ? {} : { ttlMs: deps.cacheTtlMs } });
+  const key = structuredCacheKey({
+    fileSha,
+    engine,
+    mode: input.mode,
+    detail: input.detail,
+    prompt: input.prompt ?? "",
+    grid: input.grid,
+    ...input.zoom === void 0 ? {} : { zoom: input.zoom }
+  });
+  const warnings = [];
+  const hit = input.refresh ? void 0 : await cache.get(key);
+  if (hit !== void 0) {
+    return { ...hit.value, cache: { hit: true, key, age_ms: hit.ageMs } };
+  }
+  const promptText = buildStructuredPrompt({
+    ...input.prompt === void 0 ? {} : { prompt: input.prompt },
+    mode: input.mode,
+    detail: input.detail,
+    grid: input.grid,
+    maxElements: input.maxElements
+  });
+  let parsed;
+  try {
+    const asked = await askJson(deps.service, { base64: input.bytes.toString("base64"), mime: mimeOfPath(input.file) }, promptText);
+    parsed = asked.parsed;
+    if (asked.attempts > 1) warnings.push("\u6A21\u578B\u7B2C\u4E00\u6B21\u8FD4\u56DE\u7684\u4E0D\u662F\u5408\u6CD5 JSON\uFF0C\u5DF2\u91CD\u8BD5\u4E00\u6B21");
+  } catch (error) {
+    deps.log?.("\u8BC6\u56FE\u7ED3\u6784\u5316\u5931\u8D25\uFF08\u4E0D\u5199\u7F13\u5B58\uFF09", { message: String(error?.message ?? error).slice(0, 160) });
+    return { ok: false, error: `\u7ED3\u6784\u5316\u8BC6\u56FE\u5931\u8D25\uFF1A${String(error?.message ?? error).slice(0, 200)}` };
+  }
+  const assembled = assembleElements({ parsed, size, grid, maxElements: input.maxElements });
+  warnings.push(...assembled.warnings);
+  const modeValue = parsed.mode !== void 0 && MODES.includes(parsed.mode) ? parsed.mode : input.mode;
+  const result = {
+    ok: true,
+    image: { path: input.file, sha256: fileSha, width: size.width, height: size.height },
+    mode: modeValue,
+    mode_source: input.mode === "auto" ? "auto" : "explicit",
+    detail: input.detail,
+    caption: parsed.caption,
+    layout: parsed.layout,
+    grid: { rows: grid.rows, cols: grid.cols, cell_size: grid.cell_size },
+    elements: assembled.elements,
+    warnings
+  };
+  const zoomResult = await runZoom(deps, input, size, grid, fileSha, cache, key);
+  if (zoomResult !== void 0) {
+    result.zoom = zoomResult.zoom;
+    warnings.push(...zoomResult.warnings);
+    result.warnings = warnings;
+  }
+  await cache.set(key, result);
+  return { ...result, cache: { hit: false, key, age_ms: 0 } };
+}
+async function runZoom(deps, input, size, grid, fileSha, cache, parentKey) {
+  const zoom = input.zoom;
+  if (zoom === void 0) return void 0;
+  const warnings = [];
+  const scale = typeof zoom.scale === "number" && zoom.scale > 0 ? zoom.scale : 3;
+  let rootBox = zoom.box;
+  if (rootBox === void 0 && typeof zoom.cell === "number") {
+    rootBox = cellBox(size, grid, zoom.cell).box;
+  }
+  if (rootBox === void 0) {
+    warnings.push("zoom \u65E2\u6CA1\u7ED9 box \u4E5F\u6CA1\u7ED9 cell\uFF0C\u5DF2\u8DF3\u8FC7\u653E\u5927\u590D\u6838");
+    return { zoom: { src_box: null, scale, children: [] }, warnings };
+  }
+  const origin = [rootBox[0], rootBox[1]];
+  let cropped;
+  try {
+    cropped = cropPng(input.bytes, rootBox);
+  } catch (error) {
+    warnings.push(`zoom \u672A\u80FD\u88C1\u56FE\uFF08${String(error?.message ?? error)}\uFF09`);
+    return { zoom: { src_box: rootBox, scale, children: [] }, warnings };
+  }
+  const childSize = imageSize(cropped) ?? size;
+  const childPrompt = buildStructuredPrompt({
+    ...input.prompt === void 0 ? {} : { prompt: input.prompt },
+    mode: "grounding",
+    detail: input.detail,
+    grid: input.grid,
+    maxElements: input.maxElements
+  });
+  const childKey = structuredCacheKey({
+    fileSha,
+    engine: engineLabel(deps.service),
+    mode: "grounding",
+    detail: input.detail,
+    prompt: `${childPrompt}|zoom:${JSON.stringify(rootBox)}@${scale}`,
+    grid: input.grid,
+    zoom: { box: rootBox, scale }
+  });
+  const cached = await cache.get(childKey);
+  if (cached !== void 0) {
+    return { zoom: { src_box: rootBox, scale, children: cached.value }, warnings };
+  }
+  try {
+    const asked = await askJson(deps.service, { base64: cropped.toString("base64"), mime: "image/png" }, childPrompt);
+    const childGrid = computeGrid(childSize, input.grid.rows, input.grid.cols);
+    const assembled = assembleElements({ parsed: asked.parsed, size: childSize, grid: childGrid, maxElements: input.maxElements });
+    const children = assembled.elements.map((element) => ({
+      id: element.id,
+      label: element.label,
+      text: element.text,
+      ...element.confidence === void 0 ? {} : { confidence: element.confidence },
+      box_in_view: element.box_px,
+      box_px: viewBoxToRoot(element.box_px, origin, scale).map((value) => Math.round(value))
+    }));
+    await cache.set(childKey, children);
+    return { zoom: { src_box: rootBox, scale, children }, warnings };
+  } catch (error) {
+    warnings.push(`zoom \u590D\u6838\u5931\u8D25\uFF1A${String(error?.message ?? error).slice(0, 120)}`);
+    void parentKey;
+    return { zoom: { src_box: rootBox, scale, children: [] }, warnings };
+  }
+}
+
+// src/vision/tools.ts
+var MIME_BY_EXT2 = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -1807,7 +2514,7 @@ var MIME_BY_EXT = {
 };
 function mimeOf(file) {
   const ext = String(file).split(".").pop()?.toLowerCase() ?? "";
-  return MIME_BY_EXT[ext] ?? "image/png";
+  return MIME_BY_EXT2[ext] ?? "image/png";
 }
 function ignoredKeys(args, known) {
   return Object.keys(args ?? {}).filter((key) => !known.includes(key));
@@ -1834,11 +2541,18 @@ function buildVisionTools(service, deps) {
         type: "object",
         properties: {
           image_path: { type: "string", description: "\u56FE\u7247\u6587\u4EF6\u7684\u7EDD\u5BF9\u8DEF\u5F84\uFF08png/jpg/webp/gif/bmp\uFF09" },
-          prompt: { type: "string", description: "\u53EF\u9009\uFF1A\u672C\u6B21\u8BC6\u56FE\u7684\u5177\u4F53\u6307\u4EE4\uFF0C\u8986\u76D6\u9ED8\u8BA4\u8BC6\u56FE\u63D0\u793A\u8BCD" }
+          prompt: { type: "string", description: "\u53EF\u9009\uFF1A\u672C\u6B21\u8BC6\u56FE\u7684\u5177\u4F53\u6307\u4EE4\uFF0C\u8986\u76D6\u9ED8\u8BA4\u8BC6\u56FE\u63D0\u793A\u8BCD" },
+          format: { type: "string", enum: ["text", "json"], description: "\u9ED8\u8BA4 text\uFF08\u8001\u884C\u4E3A\uFF09\uFF1Bjson \u624D\u56DE\u7ED3\u6784\u5316\u5143\u7D20\u6E05\u5355" },
+          mode: { type: "string", enum: ["auto", "ui", "document", "grounding", "inventory"], description: "\u53EA\u770B json" },
+          detail: { type: "string", enum: ["brief", "standard", "verbose"], description: "\u53EA\u770B json" },
+          grid: { type: "object", properties: { rows: { type: "number" }, cols: { type: "number" } }, description: "\u53EA\u770B json" },
+          zoom: { type: "object", properties: { cell: { type: "number" }, box: { type: "array", items: { type: "number" } }, scale: { type: "number" } }, description: "\u53EA\u770B json" },
+          max_elements: { type: "number", description: "\u53EA\u770B json\uFF08\u9ED8\u8BA4 12\uFF0C\u4E0A\u9650 24\uFF09" },
+          refresh: { type: "boolean", description: "\u53EA\u770B json\uFF1A\u8DF3\u8FC7\u7F13\u5B58" }
         },
         required: ["image_path"]
       },
-      timeoutMs: 12e4,
+      timeoutMs: 18e4,
       async execute(args) {
         const file = typeof args.image_path === "string" ? args.image_path : "";
         if (file === "") throw new Error("\u9700\u8981\u56FE\u7247\u7684\u7EDD\u5BF9\u8DEF\u5F84\uFF08image_path\uFF09");
@@ -1847,16 +2561,53 @@ function buildVisionTools(service, deps) {
         });
         if (data.byteLength === 0) throw new Error(`\u56FE\u7247\u6587\u4EF6\u662F\u7A7A\u7684\uFF1A${file}`);
         if (data.byteLength > 20 * 1024 * 1024) throw new Error(`\u56FE\u7247\u592A\u5927\uFF08>20MB\uFF09\uFF1A${file}`);
-        const ignored = ignoredKeys(args, ["image_path", "prompt"]);
-        const text = await service.recognize({
-          base64: data.toString("base64"),
-          mime: mimeOf(file),
-          prompt: typeof args.prompt === "string" ? args.prompt : void 0
-        });
-        if (ignored.length === 0) return text;
-        return `${text}
+        if (args.format !== "json") {
+          const ignored = ignoredKeys(args, ["image_path", "prompt", "format"]);
+          const text = await service.recognize({
+            base64: data.toString("base64"),
+            mime: mimeOf(file),
+            prompt: typeof args.prompt === "string" ? args.prompt : void 0
+          });
+          if (ignored.length === 0) return text;
+          return `${text}
 
 \uFF08\u5FFD\u7565\u672A\u77E5\u53C2\u6570\uFF1A${ignored.join(", ")}\uFF09`;
+        }
+        const known = ["image_path", "prompt", "format", "mode", "detail", "grid", "zoom", "max_elements", "refresh"];
+        const stray = ignoredKeys(args, known);
+        const mode = typeof args.mode === "string" && MODES.includes(args.mode) ? args.mode : "auto";
+        const detail = typeof args.detail === "string" && DETAILS.includes(args.detail) ? args.detail : "standard";
+        const gridRaw = args.grid !== null && typeof args.grid === "object" ? args.grid : {};
+        const grid = {
+          rows: typeof gridRaw.rows === "number" && Number.isFinite(gridRaw.rows) ? gridRaw.rows : 4,
+          cols: typeof gridRaw.cols === "number" && Number.isFinite(gridRaw.cols) ? gridRaw.cols : 4
+        };
+        const zoomRaw = args.zoom !== null && typeof args.zoom === "object" ? args.zoom : void 0;
+        const zoom = zoomRaw === void 0 ? void 0 : {
+          ...typeof zoomRaw.cell === "number" ? { cell: Math.round(zoomRaw.cell) } : {},
+          ...Array.isArray(zoomRaw.box) ? { box: zoomRaw.box.map((value) => Number(value)) } : {},
+          ...typeof zoomRaw.scale === "number" && zoomRaw.scale > 0 ? { scale: zoomRaw.scale } : {}
+        };
+        const maxElements = typeof args.max_elements === "number" ? Math.min(24, Math.max(1, Math.round(args.max_elements))) : 12;
+        const result = await runStructuredRecognition(
+          { service, ...deps.cacheDir === void 0 ? {} : { cacheDir: deps.cacheDir }, ...deps.log === void 0 ? {} : { log: deps.log } },
+          {
+            file,
+            bytes: Buffer.from(data),
+            ...typeof args.prompt === "string" ? { prompt: args.prompt } : {},
+            mode,
+            detail,
+            grid,
+            ...zoom === void 0 ? {} : { zoom },
+            maxElements,
+            refresh: args.refresh === true
+          }
+        );
+        if (stray.length > 0) {
+          const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+          result.warnings = [...warnings, `\u5FFD\u7565\u672A\u77E5\u53C2\u6570\uFF1A${stray.join(", ")}`];
+        }
+        return JSON.stringify(result, null, 2);
       }
     }),
     stringTool({
@@ -1952,7 +2703,7 @@ ${JSON.stringify(rows)}
 
 // src/vision/skill.ts
 import { cpSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import path5 from "node:path";
+import path7 from "node:path";
 var VISION_SKILL_NAME = "dafeiyu-vision";
 var SKILL_VERSION_FILE = ".dafeiyu-skill-version";
 var VISION_GUIDE_FALLBACK = [
@@ -1968,7 +2719,7 @@ function fingerprintDir(dir) {
   const walk = (rel) => {
     let entries;
     try {
-      entries = readdirSync(path5.join(dir, rel), { withFileTypes: true });
+      entries = readdirSync(path7.join(dir, rel), { withFileTypes: true });
     } catch {
       return [];
     }
@@ -1978,7 +2729,7 @@ function fingerprintDir(dir) {
       if (entry.isDirectory()) out.push(...walk(childRel));
       else {
         try {
-          out.push(`${childRel}:${statSync(path5.join(dir, childRel)).size}`);
+          out.push(`${childRel}:${statSync(path7.join(dir, childRel)).size}`);
         } catch {
           out.push(`${childRel}:?`);
         }
@@ -1991,7 +2742,7 @@ function fingerprintDir(dir) {
 function listSkillFiles(base, rel = "") {
   let entries;
   try {
-    entries = readdirSync(path5.join(base, rel), { withFileTypes: true });
+    entries = readdirSync(path7.join(base, rel), { withFileTypes: true });
   } catch {
     return [];
   }
@@ -2008,13 +2759,13 @@ function verifySkillInstall(deps) {
   const files = listSkillFiles(deps.assetsRoot);
   if (!files.includes("SKILL.md")) problems.push("\u5305\u5185\u6CA1\u6709 SKILL.md");
   for (const rel of files) {
-    const target = path5.join(deps.targetDir, rel);
+    const target = path7.join(deps.targetDir, rel);
     if (!existsSync2(target)) {
       problems.push(`\u6CA1\u94FA\u5230\uFF1A${rel}`);
       continue;
     }
     try {
-      if (!readFileSync(path5.join(deps.assetsRoot, rel)).equals(readFileSync(target))) problems.push(`\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A${rel}`);
+      if (!readFileSync(path7.join(deps.assetsRoot, rel)).equals(readFileSync(target))) problems.push(`\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A${rel}`);
     } catch (error) {
       problems.push(`\u8BFB\u4E0D\u51FA\u6765\uFF1A${rel}\uFF08${String(error?.message ?? error).slice(0, 60)}\uFF09`);
     }
@@ -2024,18 +2775,18 @@ function verifySkillInstall(deps) {
 function installBundledSkills(deps) {
   let entries;
   try {
-    entries = readdirSync(deps.assetsRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => ({ name: entry.name, dir: path5.join(deps.assetsRoot, entry.name) })).filter((entry) => existsSync2(path5.join(entry.dir, "SKILL.md")));
+    entries = readdirSync(deps.assetsRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => ({ name: entry.name, dir: path7.join(deps.assetsRoot, entry.name) })).filter((entry) => existsSync2(path7.join(entry.dir, "SKILL.md")));
   } catch (error) {
     return { ok: false, installed: [], reason: `missing-asset: ${String(error?.message ?? error).slice(0, 80)}` };
   }
   if (entries.length === 0) return { ok: false, installed: [], reason: `no-skill-under: ${deps.assetsRoot}` };
   const installed = [];
   for (const entry of entries) {
-    const target = path5.join(deps.dshHome, "skills", entry.name);
-    const stamp = path5.join(target, SKILL_VERSION_FILE);
+    const target = path7.join(deps.dshHome, "skills", entry.name);
+    const stamp = path7.join(target, SKILL_VERSION_FILE);
     try {
       if (existsSync2(stamp) && fingerprintDir(entry.dir) === fingerprintDir(target)) continue;
-      mkdirSync2(path5.dirname(target), { recursive: true });
+      mkdirSync2(path7.dirname(target), { recursive: true });
       if (existsSync2(target)) rmSync(target, { recursive: true, force: true });
       cpSync(entry.dir, target, { recursive: true });
       writeFileSync(stamp, `${deps.version}
@@ -2066,7 +2817,7 @@ var cachedBody;
 function readVisionSkillBody(assetsRoot) {
   if (cachedBody !== void 0) return cachedBody;
   try {
-    cachedBody = stripFrontmatter(readFileSync(path5.join(assetsRoot, "SKILL.md"), "utf8"));
+    cachedBody = stripFrontmatter(readFileSync(path7.join(assetsRoot, "SKILL.md"), "utf8"));
   } catch {
     cachedBody = VISION_GUIDE_FALLBACK;
   }
@@ -2084,14 +2835,14 @@ var GUIDANCE = [
 ].join("\n");
 function packageRoot() {
   try {
-    return path6.resolve(path6.dirname(fileURLToPath(import.meta.url)), "..", "..");
+    return path8.resolve(path8.dirname(fileURLToPath(import.meta.url)), "..", "..");
   } catch {
     return process.cwd();
   }
 }
 function packageVersion() {
   try {
-    const parsed = JSON.parse(readFileSync2(path6.join(packageRoot(), "package.json"), "utf8"));
+    const parsed = JSON.parse(readFileSync2(path8.join(packageRoot(), "package.json"), "utf8"));
     return typeof parsed.version === "string" ? parsed.version : "unknown";
   } catch {
     return "unknown";
@@ -2100,7 +2851,7 @@ function packageVersion() {
 function startVision(ctx, deps) {
   const service = createVisionService(deps.dshHome, deps.log);
   const probe = {};
-  const skillAssetsRoot = path6.join(packageRoot(), "assets", "skills", VISION_SKILL_NAME);
+  const skillAssetsRoot = path8.join(packageRoot(), "assets", "skills", VISION_SKILL_NAME);
   let web;
   let unregister;
   let started = false;
@@ -2110,7 +2861,7 @@ function startVision(ctx, deps) {
   try {
     const installed = installBundledSkills({
       dshHome: deps.dshHome,
-      assetsRoot: path6.join(packageRoot(), "assets", "skills"),
+      assetsRoot: path8.join(packageRoot(), "assets", "skills"),
       version: packageVersion(),
       log: deps.log
     });
@@ -2121,7 +2872,11 @@ function startVision(ctx, deps) {
   const attachTools = (host) => {
     if (toolsRegistered || !host || typeof host.register !== "function") return false;
     try {
-      const definitions = buildVisionTools(service, { guideBody: () => readVisionSkillBody(skillAssetsRoot), log: deps.log });
+      const definitions = buildVisionTools(service, {
+        guideBody: () => readVisionSkillBody(skillAssetsRoot),
+        cacheDir: path8.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "vision-cache"),
+        log: deps.log
+      });
       for (const definition of definitions) host.register(definition);
       toolsRegistered = true;
       probe.tools = `registered(${definitions.length})`;
@@ -2271,17 +3026,17 @@ function startVision(ctx, deps) {
 }
 
 // src/xyq/start.ts
-import path16 from "node:path";
+import path18 from "node:path";
 
 // src/xyq/service.ts
-import fs9 from "node:fs";
-import path12 from "node:path";
+import fs10 from "node:fs";
+import path14 from "node:path";
 
 // src/xyq/cli.ts
 import { spawn as spawn2 } from "node:child_process";
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import os2 from "node:os";
-import path7 from "node:path";
+import path9 from "node:path";
 function platformDir() {
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   if (process.platform === "win32") return `win32-${arch}`;
@@ -2300,16 +3055,16 @@ function locateXyqCli(options = {}) {
   const platform = options.platform ?? process.platform;
   const exists = options.exists ?? ((file) => {
     try {
-      return fs5.statSync(file).isFile();
+      return fs6.statSync(file).isFile();
     } catch {
       return false;
     }
   });
   const candidates = [env.XYQ_CLI_PATH, ...cachedCliCandidates(home)];
   const name = binaryNameFor(platform);
-  for (const dir of (env.PATH ?? "").split(path7.delimiter)) {
+  for (const dir of (env.PATH ?? "").split(path9.delimiter)) {
     if (dir.trim() === "") continue;
-    candidates.push(path7.join(dir, name));
+    candidates.push(path9.join(dir, name));
   }
   for (const candidate of candidates) {
     if (candidate !== void 0 && candidate !== "" && exists(candidate)) return candidate;
@@ -2317,14 +3072,14 @@ function locateXyqCli(options = {}) {
   return void 0;
 }
 function cachedCliCandidates(home = os2.homedir()) {
-  const base = path7.join(home, ".cache", "pippit-tool-cli", "xyq-skill", platformDir(), "current");
+  const base = path9.join(home, ".cache", "pippit-tool-cli", "xyq-skill", platformDir(), "current");
   return [
-    path7.join(base, "node_modules", "@pippit-dev", "cli", "bin", binaryName()),
-    path7.join(base, "node_modules", ".bin", binaryName())
+    path9.join(base, "node_modules", "@pippit-dev", "cli", "bin", binaryName()),
+    path9.join(base, "node_modules", ".bin", binaryName())
   ];
 }
 function ensureCliScript(home = os2.homedir()) {
-  return path7.join(home, ".agents", "skills", "xyq-skill", "scripts", "ensure-cli.js");
+  return path9.join(home, ".agents", "skills", "xyq-skill", "scripts", "ensure-cli.js");
 }
 var defaultCliRunner = (args, options) => new Promise((resolve) => {
   const child = spawn2(cliPathForRun(args), args.slice(1), {
@@ -2371,7 +3126,7 @@ function truncateTail(text, limit = 64 * 1024) {
 async function installCli(run, options = {}) {
   const home = options.home ?? os2.homedir();
   const script = ensureCliScript(home);
-  if (!fs5.existsSync(script)) return void 0;
+  if (!fs6.existsSync(script)) return void 0;
   const result = await run([process.execPath, script], { env: {}, timeoutMs: options.timeoutMs ?? XYQ_INSTALL_TIMEOUT_MS });
   if (result.timedOut) return void 0;
   const lines = truncateTail(result.stdout).split(/\r?\n/).filter((line) => line.trim() !== "");
@@ -2387,25 +3142,25 @@ async function installCli(run, options = {}) {
 async function resolveCliPath(run, options = {}) {
   const home = options.home ?? os2.homedir();
   for (const candidate of cachedCliCandidates(home)) {
-    if (fs5.existsSync(candidate)) return candidate;
+    if (fs6.existsSync(candidate)) return candidate;
   }
   const installed = await installCli(run, { home });
-  if (installed !== void 0 && fs5.existsSync(installed)) {
-    options.log?.("\u5C0F\u4E91\u96C0 CLI \u5DF2\u5B89\u88C5", { path: path7.basename(installed) });
+  if (installed !== void 0 && fs6.existsSync(installed)) {
+    options.log?.("\u5C0F\u4E91\u96C0 CLI \u5DF2\u5B89\u88C5", { path: path9.basename(installed) });
     return installed;
   }
   return void 0;
 }
 
 // src/xyq/selfheal.ts
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 import os4 from "node:os";
-import path9 from "node:path";
+import path11 from "node:path";
 
 // src/xyq/jimeng/cli.ts
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 import os3 from "node:os";
-import path8 from "node:path";
+import path10 from "node:path";
 function exeName(base, platform) {
   return platform === "win32" ? `${base}.exe` : base;
 }
@@ -2426,9 +3181,9 @@ function compareVersion(a, b) {
 function fromPath(pathValue, fileName, platform, exists) {
   if (pathValue === void 0 || pathValue === "") return [];
   const found = [];
-  for (const dir of pathValue.split(path8.delimiter)) {
+  for (const dir of pathValue.split(path10.delimiter)) {
     if (dir.trim() === "") continue;
-    const candidate = path8.join(dir, fileName);
+    const candidate = path10.join(dir, fileName);
     if (exists(candidate)) found.push(candidate);
     if (platform === "win32" && !fileName.toLowerCase().endsWith(".exe") && exists(`${candidate}.exe`)) found.push(`${candidate}.exe`);
   }
@@ -2446,32 +3201,32 @@ function locateJimengCli(deps = {}) {
   const platform = deps.platform ?? process.platform;
   const exists = deps.exists ?? ((file) => {
     try {
-      return fs6.statSync(file).isFile();
+      return fs7.statSync(file).isFile();
     } catch {
       return false;
     }
   });
   const listDir = deps.listDir ?? ((dir) => {
     try {
-      return fs6.readdirSync(dir);
+      return fs7.readdirSync(dir);
     } catch {
       return [];
     }
   });
   const novelName = exeName("jimeng-novel", platform);
-  const releasesRoot = path8.join(home, ".local", "share", "jimeng-novel", "releases");
+  const releasesRoot = path10.join(home, ".local", "share", "jimeng-novel", "releases");
   const releases = listDir(releasesRoot).filter((name) => name.startsWith("jimeng-novel-")).sort(compareVersion).reverse();
   const novelCandidates = [
     env.JIMENG_NOVEL_CLI,
-    ...releases.map((name) => path8.join(releasesRoot, name, novelName)),
-    path8.join(home, ".local", "bin", novelName),
+    ...releases.map((name) => path10.join(releasesRoot, name, novelName)),
+    path10.join(home, ".local", "bin", novelName),
     ...fromPath(env.PATH, novelName, platform, exists)
   ];
   const canvasName = exeName("dreamina-canvas", platform);
   const canvasCandidates = [
     env.DREAMINA_CANVAS_CLI,
-    path8.join(home, "bin", canvasName),
-    path8.join(home, ".local", "bin", canvasName),
+    path10.join(home, "bin", canvasName),
+    path10.join(home, ".local", "bin", canvasName),
     ...fromPath(env.PATH, canvasName, platform, exists)
   ];
   const novel = firstExisting(novelCandidates, exists);
@@ -2493,14 +3248,14 @@ function truncate(text, limit = 400) {
   return trimmed.length <= limit ? trimmed : `${trimmed.slice(0, limit)}\u2026`;
 }
 function defaultWriteTempScript(name, content) {
-  const dir = fs7.mkdtempSync(path9.join(os4.tmpdir(), "jimeng-install-"));
-  const file = path9.join(dir, name);
-  fs7.writeFileSync(file, content, "utf8");
+  const dir = fs8.mkdtempSync(path11.join(os4.tmpdir(), "jimeng-install-"));
+  const file = path11.join(dir, name);
+  fs8.writeFileSync(file, content, "utf8");
   return {
     file,
     cleanup: () => {
       try {
-        fs7.rmSync(dir, { recursive: true, force: true });
+        fs8.rmSync(dir, { recursive: true, force: true });
       } catch {
       }
     }
@@ -2576,7 +3331,7 @@ ${result.stderr}`);
     const novel = await installNovel();
     const after = locate();
     if (after.novel !== void 0) {
-      deps.log("\u5373\u68A6 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path9.basename(after.novel) });
+      deps.log("\u5373\u68A6 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path11.basename(after.novel) });
       lastInstall = { at: now(), ok: true, message: "" };
       return { ok: true, cliPath: after.novel };
     }
@@ -2686,7 +3441,7 @@ ${result.stderr}`);
   async function doLogin(cliPath, restart) {
     deps.log(
       restart ? "\u5373\u68A6\u6388\u6743\u8FC7\u671F\uFF0C\u91CD\u65B0\u53D1\u8D77\u6D4F\u89C8\u5668\u6388\u6743\uFF08--restart\uFF09" : "\u5373\u68A6\u6CA1\u767B\u5F55\uFF0C\u81EA\u52A8\u53D1\u8D77\u6D4F\u89C8\u5668\u6388\u6743\uFF08\u9700\u8981\u7528\u6237\u70B9\u94FE\u63A5\uFF09",
-      { path: path9.basename(cliPath) }
+      { path: path11.basename(cliPath) }
     );
     const args = [cliPath, "login", "--non-interactive", ...restart ? ["--restart"] : [], "-j"];
     const result = await deps.run(args, { env: {}, timeoutMs: loginTimeout });
@@ -2781,7 +3536,7 @@ ${result.stderr}`);
     }
     const after = locate();
     if (after !== void 0) {
-      deps.log("\u5C0F\u4E91\u96C0 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path9.basename(after) });
+      deps.log("\u5C0F\u4E91\u96C0 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path11.basename(after) });
       lastInstall = { at: now(), ok: true, message: "" };
       return { ok: true, cliPath: after };
     }
@@ -2825,16 +3580,16 @@ ${result.stderr}`);
 }
 
 // src/xyq/config.ts
-import fs8 from "node:fs";
-import path11 from "node:path";
+import fs9 from "node:fs";
+import path13 from "node:path";
 
 // src/paths.ts
-import path10 from "node:path";
+import path12 from "node:path";
 function resolveDshHome(env = process.env) {
   const explicit = (env.DSH_HOME ?? "").trim();
   if (explicit !== "") return explicit;
   const home = (env.USERPROFILE ?? env.HOME ?? "").trim();
-  return home === "" ? "" : path10.join(home, ".dsh");
+  return home === "" ? "" : path12.join(home, ".dsh");
 }
 
 // src/xyq/config.ts
@@ -2851,9 +3606,9 @@ var DEFAULTS = {
   canvasMaxCredits: 50
 };
 function resolveXyqConfigFile(dshHome = resolveDshHome(process.env)) {
-  return path11.join(dshHome, "storages", "dsh-remote-dafeiyu", "xyq.json");
+  return path13.join(dshHome, "storages", "dsh-remote-dafeiyu", "xyq.json");
 }
-function clampInt(value, min, max, fallback) {
+function clampInt2(value, min, max, fallback) {
   const num = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
   return Math.min(max, Math.max(min, num));
 }
@@ -2861,7 +3616,7 @@ function normalizeXyqConfig(raw) {
   const value = raw && typeof raw === "object" ? raw : {};
   const budget = value.budget && typeof value.budget === "object" ? value.budget : {};
   const freedom = value.freedom === "budgeted" || value.freedom === "open" ? value.freedom : "explicit";
-  const duration = clampInt(value.defaultVideoDurationSec, 4, 30, DEFAULTS.defaultVideoDurationSec);
+  const duration = clampInt2(value.defaultVideoDurationSec, 4, 30, DEFAULTS.defaultVideoDurationSec);
   return {
     version: 1,
     enabled: typeof value.enabled === "boolean" ? value.enabled : DEFAULTS.enabled,
@@ -2870,18 +3625,18 @@ function normalizeXyqConfig(raw) {
     defaultVideoDurationSec: duration,
     defaultImageModel: typeof value.defaultImageModel === "string" ? value.defaultImageModel.trim() : "",
     budget: {
-      images: clampInt(budget.images, 0, 200, DEFAULTS.budget.images),
-      videos: clampInt(budget.videos, 0, 50, DEFAULTS.budget.videos),
-      maxVideoSeconds: clampInt(budget.maxVideoSeconds, 4, 30, DEFAULTS.budget.maxVideoSeconds)
+      images: clampInt2(budget.images, 0, 200, DEFAULTS.budget.images),
+      videos: clampInt2(budget.videos, 0, 50, DEFAULTS.budget.videos),
+      maxVideoSeconds: clampInt2(budget.maxVideoSeconds, 4, 30, DEFAULTS.budget.maxVideoSeconds)
     },
     freedom,
     defaultChannel: value.defaultChannel === "jimeng" ? "jimeng" : "xyq",
-    canvasMaxCredits: clampInt(value.canvasMaxCredits, 0, 5e3, DEFAULTS.canvasMaxCredits)
+    canvasMaxCredits: clampInt2(value.canvasMaxCredits, 0, 5e3, DEFAULTS.canvasMaxCredits)
   };
 }
 function readXyqConfig(file) {
   try {
-    return normalizeXyqConfig(JSON.parse(fs8.readFileSync(file, "utf8")));
+    return normalizeXyqConfig(JSON.parse(fs9.readFileSync(file, "utf8")));
   } catch {
     return { ...DEFAULTS, budget: { ...DEFAULTS.budget } };
   }
@@ -2889,11 +3644,11 @@ function readXyqConfig(file) {
 function writeXyqConfig(file, patch) {
   const next = normalizeXyqConfig({ ...readXyqConfig(file), ...patch });
   try {
-    fs8.mkdirSync(path11.dirname(file), { recursive: true });
+    fs9.mkdirSync(path13.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs8.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}
+    fs9.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}
 `, "utf8");
-    fs8.renameSync(tmp, file);
+    fs9.renameSync(tmp, file);
   } catch {
   }
   return next;
@@ -2942,14 +3697,14 @@ function unavailableMessage(probe) {
 // src/xyq/service.ts
 function absoluteDir(value) {
   const raw = value === void 0 || value.trim() === "" ? "xyq_output" : value;
-  return path12.isAbsolute(raw) ? raw : path12.resolve(raw);
+  return path14.isAbsolute(raw) ? raw : path14.resolve(raw);
 }
 function absoluteArtifact(file, outDir) {
-  if (path12.isAbsolute(file)) return file;
-  const byOutDir = path12.resolve(outDir, file);
-  if (fs9.existsSync(byOutDir)) return byOutDir;
-  const byCwd = path12.resolve(file);
-  if (fs9.existsSync(byCwd)) return byCwd;
+  if (path14.isAbsolute(file)) return file;
+  const byOutDir = path14.resolve(outDir, file);
+  if (fs10.existsSync(byOutDir)) return byOutDir;
+  const byCwd = path14.resolve(file);
+  if (fs10.existsSync(byCwd)) return byCwd;
   return byOutDir;
 }
 function parseJson(text) {
@@ -3679,14 +4434,14 @@ function xyqFileHandler(deps) {
     const url = new URL(request.url ?? "/", "http://localhost");
     const target = (url.searchParams.get("path") ?? "").trim();
     if (target === "") return json2(response, 400, { ok: false, error: "\u7F3A\u5C11 path" });
-    const path17 = await import("node:path");
-    const fs12 = await import("node:fs");
-    const resolved = path17.resolve(target);
-    const root = path17.resolve(deps.outDir);
-    if (!resolved.startsWith(root + path17.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
+    const path19 = await import("node:path");
+    const fs13 = await import("node:fs");
+    const resolved = path19.resolve(target);
+    const root = path19.resolve(deps.outDir);
+    if (!resolved.startsWith(root + path19.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
     try {
-      const data = fs12.readFileSync(resolved);
-      const ext = path17.extname(resolved).toLowerCase();
+      const data = fs13.readFileSync(resolved);
+      const ext = path19.extname(resolved).toLowerCase();
       const mime = ext === ".mp4" ? "video/mp4" : ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "application/octet-stream";
       response.writeHead(200, { "Content-Type": mime, "Content-Length": data.byteLength });
       if (request.method === "HEAD") response.end();
@@ -3699,7 +4454,7 @@ function xyqFileHandler(deps) {
 
 // src/xyq/skill.ts
 import { readFileSync as readFileSync3 } from "node:fs";
-import path13 from "node:path";
+import path15 from "node:path";
 var XYQ_SKILL_NAME = "dafeiyu-xyq";
 var XYQ_GUIDE_FALLBACK = [
   "# \u751F\u6210\u901A\u9053\uFF1A\u5C0F\u4E91\u96C0 vs \u5373\u68A6",
@@ -3717,7 +4472,7 @@ var cachedBody2;
 function readXyqSkillBody(assetsRoot) {
   if (cachedBody2 !== void 0) return cachedBody2;
   try {
-    cachedBody2 = stripFrontmatter2(readFileSync3(path13.join(assetsRoot, "SKILL.md"), "utf8"));
+    cachedBody2 = stripFrontmatter2(readFileSync3(path15.join(assetsRoot, "SKILL.md"), "utf8"));
   } catch {
     cachedBody2 = XYQ_GUIDE_FALLBACK;
   }
@@ -3960,7 +4715,7 @@ function xyqTools(service, deps = {}) {
 
 // src/xyq/jimeng/service.ts
 import os5 from "node:os";
-import path14 from "node:path";
+import path16 from "node:path";
 function parseEnvelope(stdout) {
   const lines = stdout.split(/\r?\n/).filter((line) => line.trim() !== "");
   for (let i = lines.length - 1; i >= 0; i -= 1) {
@@ -4048,8 +4803,8 @@ function createJimengService(deps) {
   });
   const waitImage = deps.waitImageSec ?? 120;
   const waitVideo = deps.waitVideoSec ?? 300;
-  const outDir = deps.outDir ?? path14.join(os5.homedir(), "jimeng-output");
-  const withSeparator = (dir) => dir.endsWith("/") || dir.endsWith("\\") ? dir : `${dir}${path14.sep}`;
+  const outDir = deps.outDir ?? path16.join(os5.homedir(), "jimeng-output");
+  const withSeparator = (dir) => dir.endsWith("/") || dir.endsWith("\\") ? dir : `${dir}${path16.sep}`;
   async function probe() {
     const paths = locate();
     if (paths.novel === void 0) {
@@ -4230,16 +4985,16 @@ ${result.stderr}`;
 }
 
 // src/xyq/canvas/cli.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 function locateCanvasCli(deps = {}) {
   const env = deps.env ?? process.env;
   const explicit = (env.DREAMINA_CANVAS_CLI ?? "").trim();
-  if (explicit !== "" && (deps.exists ? deps.exists(explicit) : fs10.existsSync(explicit))) return explicit;
+  if (explicit !== "" && (deps.exists ? deps.exists(explicit) : fs11.existsSync(explicit))) return explicit;
   return locateJimengCli(deps).canvas;
 }
 function defaultExists(file) {
   try {
-    return fs10.statSync(file).isFile();
+    return fs11.statSync(file).isFile();
   } catch {
     return false;
   }
@@ -4314,9 +5069,9 @@ ${result.stderr}`;
 }
 
 // src/xyq/canvas/service.ts
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 import os6 from "node:os";
-import path15 from "node:path";
+import path17 from "node:path";
 function asRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
 }
@@ -4335,9 +5090,9 @@ function createCanvasService(deps) {
   const waitMs = deps.loginWaitMs ?? 12e4;
   async function downloadResources(canvasId, resourceIds) {
     if (resourceIds.length === 0) return { ok: false, message: "download \u9700\u8981 resourceIds\uFF08\u6765\u81EA node-run / node-show\uFF09" };
-    const dir = deps.outDir ?? path15.join(os6.homedir(), "jimeng-output");
+    const dir = deps.outDir ?? path17.join(os6.homedir(), "jimeng-output");
     try {
-      fs11.mkdirSync(dir, { recursive: true });
+      fs12.mkdirSync(dir, { recursive: true });
     } catch {
     }
     const paths = [];
@@ -4901,20 +5656,20 @@ function startXyq(ctx, deps) {
   const probe = {};
   const packageRoot2 = (() => {
     try {
-      return path16.resolve(path16.dirname(fileURLToPath2(import.meta.url)), "..", "..");
+      return path18.resolve(path18.dirname(fileURLToPath2(import.meta.url)), "..", "..");
     } catch {
       return process.cwd();
     }
   })();
-  const skillAssetsRoot = path16.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
+  const skillAssetsRoot = path18.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
   const run = deps.run ?? defaultCliRunner;
   const resolveCli = deps.resolveCli ?? (() => resolveCliPath(run, { log: (message, fields) => deps.log(message, fields) }));
   const configFile = resolveXyqConfigFile(deps.dshHome);
-  const outDir = path16.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
+  const outDir = path18.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
   const jimengChannel = deps.jimengChannel ?? createJimengService({
     run,
     log: deps.log,
-    outDir: deps.jimengOutDir ?? path16.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
+    outDir: deps.jimengOutDir ?? path18.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
     ...deps.jimengLocateDeps === void 0 ? {} : { locateDeps: deps.jimengLocateDeps }
   });
   const canvasCli = createCanvasCli({ run });
@@ -4950,7 +5705,7 @@ function startXyq(ctx, deps) {
         [XYQ_RESULT_ROUTE, xyqResultHandler(routeDeps)],
         [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)]
       ];
-      for (const [path17, handler] of registers) disposers.push(web.register({ kind: "exact", path: path17, handler }));
+      for (const [path19, handler] of registers) disposers.push(web.register({ kind: "exact", path: path19, handler }));
       unregister = () => {
         for (const dispose of disposers.splice(0)) dispose();
       };

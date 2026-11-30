@@ -109,7 +109,7 @@ export const name = 'dsh-vision-dafeiyu'
 npm install
 npm run typecheck   # 宿主面 + 浏览器面各一遍
 npm run build       # tsc → dist/ + dist/bundle/{index.js,client.cjs}
-npm test            # 构建 + 127 条判据
+npm test            # 构建 + 139 条判据
 npm run check       # 产物是否与源码同步（CI 用）
 ```
 
@@ -721,3 +721,20 @@ system prompt 每一步都会重发全部工具声明，这七个原本合计约
 | 折算到宿主会话日志的读数（≈×0.81） | ≈2,790 |
 
 行为判据（都没动）：`xyq_canvas` 写操作仍要 `confirm:true`；`xyq_estimate` 对 `channel=xyq` 仍如实拒绝；`npm test` 127/127。
+
+## 二十、识图 v2：结构化元素清单（0.13.0）
+
+`recognize_image` 新增 `format:"json"`（默认仍是纯文本，**不传 format 时逐字不变**，有判据钉住）。
+
+| 能力 | 说明 |
+|---|---|
+| 元素清单 | `elements[]`：label/text/confidence + `box_px`（**原图像素**）+ `center_px` + `cell`（网格号）+ `area_px` |
+| SOM 网格 | 行优先 `n = r*cols + c + 1`，格边 `round(c*w/cols)`，格子框由本地算（零模型坐标误差） |
+| zoom 复核 | `zoom:{box|cell, scale}` → 裁 PNG 子图再问一次；子元素给 `box_in_view`（放大图本地像素）与换算回根图的 `box_px`（`root = origin + px/scale`，纯算术） |
+| 内容寻址缓存 | 键 = `sha256(图片字节)` + 引擎/模型 + mode + detail + `sha256(prompt)` + schema 版本 + grid + zoom；落 `<DSH_HOME>/storages/dsh-remote-dafeiyu/vision-cache/<前2位>/<keyhash>.json`，TTL 24h |
+| 并发合并 | 同键 in-flight 只打一次上游（多会话看同一张图不重复花钱） |
+| 失败不缓存 | 非 JSON 重试一次仍失败 ⇒ `ok:false`，缓存目录不产生文件 |
+
+实现分层（都可单独测）：`src/vision/geometry.ts`（网格/坐标/zoom 纯算术）、`src/vision/image.ts`（尺寸识别 + PNG 裁切）、`src/vision/cache.ts`（内容寻址 + in-flight）、`src/vision/structured.ts`（提示词 + 解析 + 拼装）、`src/vision/recognize-json.ts`（串起来）。
+
+判据（`tests/vision-structured.test.ts` 五条 + `tests/vision-image-util.test.ts` 七条）：缓存命中不重复调上游 / center 在自己 box 内且 cell 反查一致 / zoom 换算逐像素相等 / 不传 format 与旧行为逐字一致 / 失败不写缓存。

@@ -16,10 +16,14 @@ import { readFile } from 'node:fs/promises'
 import type { VisionService } from './service.js'
 import { VisionError } from './protocols.js'
 import { SITES, type WebSiteId } from './web/index.js'
+import { runStructuredRecognition } from './recognize-json.js'
+import { DETAILS, MODES, type VisionDetail, type VisionMode } from './structured.js'
 
 export interface VisionToolsDeps {
   /** 指南正文（读 skill 的 SKILL.md，单一真源）。 */
   guideBody: () => string
+  /** 结构化结果的缓存目录（`<dshHome>/storages/dsh-remote-dafeiyu/vision-cache`）。 */
+  cacheDir?: string
   log?: (message: string, fields?: Record<string, string | number | boolean | undefined>) => void
 }
 
@@ -78,10 +82,17 @@ export function buildVisionTools(service: VisionService, deps: VisionToolsDeps):
         properties: {
           image_path: { type: 'string', description: '图片文件的绝对路径（png/jpg/webp/gif/bmp）' },
           prompt: { type: 'string', description: '可选：本次识图的具体指令，覆盖默认识图提示词' },
+          format: { type: 'string', enum: ['text', 'json'], description: '默认 text（老行为）；json 才回结构化元素清单' },
+          mode: { type: 'string', enum: ['auto', 'ui', 'document', 'grounding', 'inventory'], description: '只看 json' },
+          detail: { type: 'string', enum: ['brief', 'standard', 'verbose'], description: '只看 json' },
+          grid: { type: 'object', properties: { rows: { type: 'number' }, cols: { type: 'number' } }, description: '只看 json' },
+          zoom: { type: 'object', properties: { cell: { type: 'number' }, box: { type: 'array', items: { type: 'number' } }, scale: { type: 'number' } }, description: '只看 json' },
+          max_elements: { type: 'number', description: '只看 json（默认 12，上限 24）' },
+          refresh: { type: 'boolean', description: '只看 json：跳过缓存' },
         },
         required: ['image_path'],
       },
-      timeoutMs: 120_000,
+      timeoutMs: 180_000,
       async execute(args) {
         const file = typeof args.image_path === 'string' ? args.image_path : ''
         if (file === '') throw new Error('需要图片的绝对路径（image_path）')
@@ -90,14 +101,59 @@ export function buildVisionTools(service: VisionService, deps: VisionToolsDeps):
         })
         if (data.byteLength === 0) throw new Error(`图片文件是空的：${file}`)
         if (data.byteLength > 20 * 1024 * 1024) throw new Error(`图片太大（>20MB）：${file}`)
-        const ignored = ignoredKeys(args, ['image_path', 'prompt'])
-        const text = await service.recognize({
-          base64: data.toString('base64'),
-          mime: mimeOf(file),
-          prompt: typeof args.prompt === 'string' ? args.prompt : undefined,
-        })
-        if (ignored.length === 0) return text
-        return `${text}\n\n（忽略未知参数：${ignored.join(', ')}）`
+
+        // format 不传 = 老行为（纯文本，含「忽略未知参数」那行），一个字都不能变
+        if (args.format !== 'json') {
+          // format 本身是已知键（'text'），别把它当未知参数报出来；其余 json 专属键在这条路上仍会显形
+          const ignored = ignoredKeys(args, ['image_path', 'prompt', 'format'])
+          const text = await service.recognize({
+            base64: data.toString('base64'),
+            mime: mimeOf(file),
+            prompt: typeof args.prompt === 'string' ? args.prompt : undefined,
+          })
+          if (ignored.length === 0) return text
+          return `${text}\n\n（忽略未知参数：${ignored.join(', ')}）`
+        }
+
+        const known = ['image_path', 'prompt', 'format', 'mode', 'detail', 'grid', 'zoom', 'max_elements', 'refresh']
+        const stray = ignoredKeys(args, known)
+        const mode: VisionMode = typeof args.mode === 'string' && (MODES as string[]).includes(args.mode) ? (args.mode as VisionMode) : 'auto'
+        const detail: VisionDetail =
+          typeof args.detail === 'string' && (DETAILS as string[]).includes(args.detail) ? (args.detail as VisionDetail) : 'standard'
+        const gridRaw = args.grid !== null && typeof args.grid === 'object' ? (args.grid as Record<string, unknown>) : {}
+        const grid = {
+          rows: typeof gridRaw.rows === 'number' && Number.isFinite(gridRaw.rows) ? gridRaw.rows : 4,
+          cols: typeof gridRaw.cols === 'number' && Number.isFinite(gridRaw.cols) ? gridRaw.cols : 4,
+        }
+        const zoomRaw = args.zoom !== null && typeof args.zoom === 'object' ? (args.zoom as Record<string, unknown>) : undefined
+        const zoom =
+          zoomRaw === undefined
+            ? undefined
+            : {
+                ...(typeof zoomRaw.cell === 'number' ? { cell: Math.round(zoomRaw.cell) } : {}),
+                ...(Array.isArray(zoomRaw.box) ? { box: zoomRaw.box.map((value) => Number(value)) as [number, number, number, number] } : {}),
+                ...(typeof zoomRaw.scale === 'number' && zoomRaw.scale > 0 ? { scale: zoomRaw.scale } : {}),
+              }
+        const maxElements = typeof args.max_elements === 'number' ? Math.min(24, Math.max(1, Math.round(args.max_elements))) : 12
+        const result = await runStructuredRecognition(
+          { service, ...(deps.cacheDir === undefined ? {} : { cacheDir: deps.cacheDir }), ...(deps.log === undefined ? {} : { log: deps.log }) },
+          {
+            file,
+            bytes: Buffer.from(data),
+            ...(typeof args.prompt === 'string' ? { prompt: args.prompt } : {}),
+            mode,
+            detail,
+            grid,
+            ...(zoom === undefined ? {} : { zoom }),
+            maxElements,
+            refresh: args.refresh === true,
+          },
+        )
+        if (stray.length > 0) {
+          const warnings = Array.isArray(result.warnings) ? (result.warnings as unknown[]) : []
+          result.warnings = [...warnings, `忽略未知参数：${stray.join(', ')}`]
+        }
+        return JSON.stringify(result, null, 2)
       },
     }),
 

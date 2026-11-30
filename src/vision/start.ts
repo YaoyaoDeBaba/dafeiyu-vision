@@ -112,7 +112,11 @@ export function startVision(
   const attachTools = (host: ToolHost | undefined): boolean => {
     if (toolsRegistered || !host || typeof host.register !== 'function') return false
     try {
-      const definitions = buildVisionTools(service, { guideBody: () => readVisionSkillBody(skillAssetsRoot), log: deps.log })
+      const definitions = buildVisionTools(service, {
+      guideBody: () => readVisionSkillBody(skillAssetsRoot),
+      cacheDir: path.join(deps.dshHome, 'storages', 'dsh-remote-dafeiyu', 'vision-cache'),
+      log: deps.log,
+    })
       for (const definition of definitions) host.register(definition)
       toolsRegistered = true
       probe.tools = `registered(${definitions.length})`

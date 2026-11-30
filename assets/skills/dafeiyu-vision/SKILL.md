@@ -79,3 +79,34 @@ web_image_gen({ prompt: '一只戴红帽的蓝色小鲸鱼，扁平插画风，�
 
 - 网页版是怎么驱动的、为什么必须登录、profile 放在哪：`references/web-mode.md`
 - 排障清单（选择器失效 / 风控 / 登录态丢失）：`references/troubleshooting.md`
+
+## 结构化读图：`format:"json"`（v2）
+
+默认（不传 `format`）还是老的纯文本，**一个字都没变**。要「可引用的元素清单 + 像素框」时传 `format:"json"`：
+
+```jsonc
+recognize_image({
+  image_path: "C:/shots/a.png",
+  format: "json",
+  mode: "ui",              // auto|ui|document|grounding|inventory（默认 auto）
+  detail: "standard",      // brief|standard|verbose
+  grid: { rows: 4, cols: 4 },
+  zoom: { box: [100,200,300,400], scale: 3 },   // 或 zoom:{cell:7, scale:3}
+  max_elements: 12,
+  refresh: false           // true 跳过缓存
+})
+```
+
+返回（仍是**字符串**，里面是 JSON）：
+
+- `image.sha256 / width / height`、`caption / layout`；
+- `elements[]`：`id`（el_1…）、`label`、`text`、`confidence`、**`box_px`（原图像素）**、`center_px`、`cell`（格号）、`area_px`；
+- `zoom.children[]`：放大复核的子元素，`box_in_view`（放大图本地像素）+ `box_px`（换算回根图）；
+- `cache: { hit, key, age_ms }`；`warnings[]`。
+
+**纪律**：
+
+1. **坐标只认根图**：`box_px/center_px` 一律原图像素；子图的要再走一次 `root = origin + px/scale`。
+2. 同一张图同一个 prompt **只花一次钱**（按 `sha256(字节)` 做键 + 24h TTL）；改 `mode/detail/grid/zoom` 会换键重算，`refresh:true` 强制重算。
+3. `cell` 用中心点按半开区间反查，适合说「第 7 格」这种引用。
+4. 模型两次都吐不出合法 JSON ⇒ `ok:false`，**且不写缓存**（不会拿坏结果污染下次）。
