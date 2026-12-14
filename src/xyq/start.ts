@@ -36,6 +36,9 @@ import { readXyqSkillBody, XYQ_SKILL_NAME } from './skill.js'
 import { createCanvasCli } from './canvas/cli.js'
 import { createCanvasService } from './canvas/service.js'
 import { canvasTools } from './canvas/tools.js'
+import { createTripoService } from './tripo/service.js'
+import { tripoTools } from './tripo/tools.js'
+import { defaultTripoOutDir } from './tripo/service.js'
 import { fileURLToPath } from 'node:url'
 
 interface LooseContext {
@@ -115,6 +118,12 @@ export function startXyq(
       outDir: deps.jimengOutDir ?? path.join(deps.dshHome, 'storages', 'dsh-remote-dafeiyu', 'jimeng-output'),
       ...(deps.jimengLocateDeps === undefined ? {} : { locateDeps: deps.jimengLocateDeps }),
     })
+  // Tripo 3D 通道（0.12.0）：独立的一组工具，产物落 tripo-output；不可用只影响这组，云雀/即梦一行不动。
+  const tripoChannel = createTripoService({
+    run,
+    log: deps.log,
+    outDir: defaultTripoOutDir(deps.dshHome),
+  })
   // 即梦画布（只读起步）：**独立的 flag（--format json）与信封（{ok,data,error}）**，见 canvas/cli.ts
   const canvasCli = createCanvasCli({ run })
   const canvasService = createCanvasService({ cli: canvasCli, log: deps.log })
@@ -240,6 +249,8 @@ export function startXyq(
         const definitions = [
           ...xyqTools(service, { guideBody: () => readXyqSkillBody(skillAssetsRoot), canvas: canvasService }),
           ...canvasTools(canvasService, { maxCredits: config.canvasMaxCredits }),
+          // 0.12.0（2026-12-14）：Tripo 3D 工具组——与生图/生视频并列的第二组工具，产物是网格资产。
+          ...tripoTools({ channel: tripoChannel }),
         ]
         for (const tool of definitions) host.register(tool)
         toolsRegistered = true

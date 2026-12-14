@@ -15,6 +15,7 @@
  * 3. 不可用**只影响这一条通道**，另一条照常工作（软探测，见 start.ts）。
  */
 
+/** 生图 / 生视频通道（老集合；生图生视频的工具 enum 只认这两个）。 */
 export const XYQ_CHANNEL_IDS = ['xyq', 'jimeng'] as const
 
 /** 通道 id。业务默认值永远是 `'xyq'`（保持老行为）。 */
@@ -24,6 +25,16 @@ export const XYQ_CHANNEL_LABELS: Record<ChannelId, string> = {
   xyq: '小云雀',
   jimeng: '即梦',
 }
+
+/**
+ * 3D 通道 id（与生图/生视频通道**分开**，0.12.0 / 2026-12-14）：
+ * Tripo 的产物是 GLB/FBX/STL 这类网格资产，硬塞进 generateImage 会变成「产出一个 .glb 冒充图片」。
+ * 为什么不用同一个 ChannelId：生图/生视频工具的 channel enum 直接来自 XYQ_CHANNEL_IDS，
+ * 合并进来的话模型会拿 `channel:"tripo"` 去调 generate-image，然后在服务层撞一句「通道不支持」。
+ */
+export const TRIO_CHANNEL_IDS = ['tripo'] as const
+export type TripoChannelId = (typeof TRIO_CHANNEL_IDS)[number]
+export const TRIO_CHANNEL_LABELS: Record<TripoChannelId, string> = { tripo: 'Tripo 3D' }
 
 /** 生图入参：两条通道共用的那一份形状（谁多了什么由各自实现自己吃）。 */
 export interface ChannelImageInput {
@@ -68,10 +79,14 @@ export interface ChannelModelsResult {
   message?: string
 }
 
-/** 探测结果：可用就报**绝对路径**（插件要 spawn，不能赌 PATH）；不可用就报中文原因。 */
+/**
+ * 探测结果：可用就报**绝对路径**（插件要 spawn，不能赌 PATH）；不可用就报中文原因。
+ * `id` 收全部通道（含 3D 的 tripo）：这只是「哪条通道的自述」，与生图/生视频的 ChannelId 不是一个集合。
+ */
+export type AnyChannelId = ChannelId | TripoChannelId
 export type ChannelProbe =
-  | { id: ChannelId; label: string; available: true; cliPath: string }
-  | { id: ChannelId; label: string; available: false; reason: string; hint?: string }
+  | { id: AnyChannelId; label: string; available: true; cliPath: string }
+  | { id: AnyChannelId; label: string; available: false; reason: string; hint?: string }
 
 /** 「调用前自愈」的开关（用户 2026-11-25 要求：自动动作必须能关掉）。 */
 export interface ChannelPreflightOptions {
@@ -125,6 +140,57 @@ export interface GenerationChannel {
   estimate?(input: ChannelEstimateInput): Promise<ChannelEstimateResult>
 }
 
+/** 3D 生成入参（Tripo 通道专用；生图/生视频那两套形状不适用）。 */
+export interface Channel3DInput {
+  /** 文生 3D 的提示词，或图生 3D 时的本地/网络图片路径。 */
+  prompt: string
+  /** 参考图（本地路径），有它就走图生 3D。 */
+  images?: string[]
+  /** 模型别名：P2（默认）/ H3.5 / H3.1 / P1，原样交给 CLI 的 --model。 */
+  model?: string
+  /** 产物目录（绝对路径）。 */
+  outDir?: string
+  /** 后处理链：texture,rig,convert:fbx … （对应 CLI 的 --then）。 */
+  then?: string
+  /** 额外 API 参数（--param key=value，可重复）。 */
+  params?: Array<{ key: string; value: string }>
+  /** 场景预设：game-mobile / game-pc / film / print / ar-web / anim / toy。 */
+  preset?: string
+  /** 只做计划不扣积分（对应 --dry-run）。 */
+  dryRun?: boolean
+}
+
+/** 3D 产物：文件路径 + 任务 id + 官方预览图（有就带，便于先看再决定要不要重来）。 */
+export interface Channel3DResult {
+  ok: boolean
+  message?: string
+  files?: string[]
+  taskId?: string
+  previewImage?: string
+  raw?: unknown
+}
+
+/**
+ * 3D 通道（0.12.0）：**只认 3D 相关的几类动作**，与 GenerationChannel 并列而不是内嵌。
+ * 现有两条生图/生视频通道的接口一个字节都不用动。
+ */
+export interface GenerationChannel3D {
+  readonly id: TripoChannelId
+  readonly label: string
+  probe(): Promise<ChannelProbe>
+  preflight?(options: ChannelPreflightOptions): Promise<ChannelPreflight>
+  /** 文生 3D / 图生 3D（有 images 就走图生）。 */
+  generateModel(input: Channel3DInput): Promise<Channel3DResult>
+  /** 对已有模型做一步处理：texture / rig / animate / decimate / convert / segment / complete。 */
+  process(input: { step: string; input: string; outDir?: string; params?: Array<{ key: string; value: string }> }): Promise<Channel3DResult>
+  /** 查任务（@last / @name 或任务 id）。 */
+  task(id: string, options?: { download?: boolean; outDir?: string }): Promise<Channel3DResult>
+  balance(): Promise<ChannelBalanceResult>
+}
+
+export function isTripoChannelId(value: unknown): value is TripoChannelId {
+  return typeof value === 'string' && (TRIO_CHANNEL_IDS as readonly string[]).includes(value)
+}
 export function isChannelId(value: unknown): value is ChannelId {
   return typeof value === 'string' && (XYQ_CHANNEL_IDS as readonly string[]).includes(value)
 }

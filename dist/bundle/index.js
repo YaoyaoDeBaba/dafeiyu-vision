@@ -183,16 +183,16 @@ function promptOf(config, image) {
   const custom = typeof image.prompt === "string" ? image.prompt.trim() : "";
   return custom !== "" ? custom : config.prompt;
 }
-function deepGet(value, path19) {
+function deepGet(value, path21) {
   let cursor = value;
-  for (const key of path19) {
+  for (const key of path21) {
     if (cursor === null || typeof cursor !== "object") return void 0;
     cursor = cursor[key];
   }
   return cursor;
 }
-function splitPath(path19) {
-  return String(path19 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
+function splitPath(path21) {
+  return String(path21 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
 }
 function textFrom(value) {
   if (typeof value === "string") return value.trim();
@@ -918,8 +918,8 @@ async function launchCdpBrowser(options) {
       try {
         const shot = await call("Page.captureScreenshot", { format: "png" }, 15e3);
         if (shot?.data) {
-          const fs13 = await import("node:fs");
-          fs13.writeFileSync(file, Buffer.from(shot.data, "base64"));
+          const fs14 = await import("node:fs");
+          fs14.writeFileSync(file, Buffer.from(shot.data, "base64"));
         }
       } catch {
       }
@@ -3068,7 +3068,7 @@ function startVision(ctx, deps) {
 }
 
 // src/xyq/start.ts
-import path18 from "node:path";
+import path20 from "node:path";
 
 // src/xyq/service.ts
 import fs10 from "node:fs";
@@ -4476,14 +4476,14 @@ function xyqFileHandler(deps) {
     const url = new URL(request.url ?? "/", "http://localhost");
     const target = (url.searchParams.get("path") ?? "").trim();
     if (target === "") return json2(response, 400, { ok: false, error: "\u7F3A\u5C11 path" });
-    const path19 = await import("node:path");
-    const fs13 = await import("node:fs");
-    const resolved = path19.resolve(target);
-    const root = path19.resolve(deps.outDir);
-    if (!resolved.startsWith(root + path19.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
+    const path21 = await import("node:path");
+    const fs14 = await import("node:fs");
+    const resolved = path21.resolve(target);
+    const root = path21.resolve(deps.outDir);
+    if (!resolved.startsWith(root + path21.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
     try {
-      const data = fs13.readFileSync(resolved);
-      const ext = path19.extname(resolved).toLowerCase();
+      const data = fs14.readFileSync(resolved);
+      const ext = path21.extname(resolved).toLowerCase();
       const mime = ext === ".mp4" ? "video/mp4" : ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "application/octet-stream";
       response.writeHead(200, { "Content-Type": mime, "Content-Length": data.byteLength });
       if (request.method === "HEAD") response.end();
@@ -5664,6 +5664,420 @@ function canvasTools(service, deps = {}) {
   ];
 }
 
+// src/xyq/tripo/service.ts
+import path19 from "node:path";
+
+// src/xyq/tripo/cli.ts
+import fs13 from "node:fs";
+import path18 from "node:path";
+var TRIPO_INSTALL_HINT = "npm i -g tripo-cli\uFF08\u9700\u8981 Node.js \u2265 20\uFF09\uFF1B\u88C5\u597D\u540E\u8FD0\u884C tripo login --region cn \u6388\u6743";
+var TRIPO_LOGIN_HINT = "\u5728\u7EC8\u7AEF\u8DD1 tripo login --region cn\uFF08\u56FD\u5185\u7AD9 developers.tripo3d.com\uFF1B\u6D77\u5916\u7AD9\u7528 --region ov\uFF09\uFF0C\u6D4F\u89C8\u5668\u91CC\u6838\u5BF9\u9A8C\u8BC1\u7801\u5E76\u70B9\u300C\u6388\u6743\u300D";
+function locateTripoCli(deps = {}) {
+  const env = deps.env ?? process.env;
+  const platform = deps.platform ?? process.platform;
+  const exists = deps.exists ?? ((file) => {
+    try {
+      return fs13.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
+  const names = platform === "win32" ? ["tripo.cmd", "tripo.exe", "tripo.ps1", "tripo"] : ["tripo"];
+  const candidates = [];
+  const fromEnv = (env.TRIPO_CLI_PATH ?? "").trim();
+  if (fromEnv !== "") candidates.push(fromEnv);
+  for (const dir of String(env.PATH ?? env.Path ?? "").split(path18.delimiter)) {
+    const one = dir.trim().replace(/^"|"$/g, "");
+    if (one === "") continue;
+    for (const name of names) candidates.push(path18.join(one, name));
+  }
+  for (const candidate of candidates) {
+    if (candidate !== "" && exists(candidate)) return candidate;
+  }
+  return void 0;
+}
+function exitCodeReason(code) {
+  switch (code) {
+    case 0:
+      return "\u6210\u529F";
+    case 2:
+      return "\u7528\u6CD5\u6216\u53C2\u6570\u9519\u8BEF";
+    case 3:
+      return "\u8BA4\u8BC1\u9519\u8BEF\uFF08\u672A\u767B\u5F55\u6216 Key \u65E0\u6548\uFF09";
+    case 4:
+      return "\u79EF\u5206\u4E0D\u8DB3";
+    case 5:
+      return "\u5185\u5BB9\u5B89\u5168\u7B56\u7565\u62D2\u7EDD";
+    case 6:
+      return "\u4EFB\u52A1\u5931\u8D25\uFF08\u51BB\u7ED3\u79EF\u5206\u5DF2\u9000\u56DE\uFF09\u6216\u7B49\u5F85\u8D85\u65F6\uFF08\u4EFB\u52A1\u53EF\u80FD\u4ECD\u5728\u8DD1\uFF09";
+    case 7:
+      return "\u7F51\u7EDC\u9519\u8BEF";
+    case 8:
+      return "\u8D44\u6E90\u4E0D\u5B58\u5728\uFF08\u4EFB\u52A1 id \u4E0D\u5BF9\uFF0C\u6216\u4EA7\u7269\u5DF2\u8FC7 7 \u5929\u4FDD\u7559\u671F\uFF09";
+    case 9:
+      return "\u89E6\u53D1\u9650\u6D41\uFF08\u5E94\u9000\u907F\u540E\u91CD\u8BD5\uFF09";
+    default:
+      return "\u610F\u5916\u6216\u5185\u90E8\u9519\u8BEF";
+  }
+}
+function lastJsonLine(stdout) {
+  const lines = String(stdout ?? "").split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = (lines[i] ?? "").trim();
+    if (line.startsWith("{") || line.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed !== null && typeof parsed === "object") return parsed;
+      } catch {
+      }
+    }
+  }
+  return void 0;
+}
+async function runTripo(run, cliPath, args, options = {}) {
+  return await run([cliPath, ...args], {
+    env: { TRIPO_NO_UPDATE_CHECK: "1", ...options.env ?? {} },
+    timeoutMs: options.timeoutMs ?? 6e5
+  });
+}
+
+// src/xyq/tripo/service.ts
+var MEDIA_EXT2 = /\.(glb|gltf|fbx|obj|usdz|stl|3mf|splat|ply|png|jpe?g|webp)$/i;
+function collectFiles(node, acc = [], depth = 0) {
+  if (depth > 8 || node === null || node === void 0) return acc;
+  if (typeof node === "string") {
+    if (MEDIA_EXT2.test(node) && !acc.includes(node)) acc.push(node);
+    return acc;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) collectFiles(item, acc, depth + 1);
+    return acc;
+  }
+  if (typeof node === "object") {
+    for (const value of Object.values(node)) collectFiles(value, acc, depth + 1);
+  }
+  return acc;
+}
+function pickString(node, keys, depth = 0) {
+  if (depth > 6 || node === null || typeof node !== "object") return void 0;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = pickString(item, keys, depth + 1);
+      if (found !== void 0) return found;
+    }
+    return void 0;
+  }
+  const record = node;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+  }
+  for (const value of Object.values(record)) {
+    if (value !== null && typeof value === "object") {
+      const found = pickString(value, keys, depth + 1);
+      if (found !== void 0) return found;
+    }
+  }
+  return void 0;
+}
+function createTripoService(deps) {
+  const locate = deps.locate ?? (() => locateTripoCli());
+  const outDir = deps.outDir ?? path19.join(process.env.USERPROFILE ?? process.env.HOME ?? ".", ".dsh", "storages", "dsh-remote-dafeiyu", "tripo-output");
+  const generateTimeoutMs = deps.generateTimeoutMs ?? 20 * 6e4;
+  const absolute = (file) => path19.isAbsolute(file) ? file : path19.resolve(file);
+  async function call(args, timeoutMs) {
+    const cli = locate();
+    if (cli === void 0) return { ok: false, message: `\u6CA1\u627E\u5230 tripo \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${TRIPO_INSTALL_HINT}` };
+    const result = await runTripo(deps.run, cli, args, { timeoutMs });
+    const json3 = lastJsonLine(result.stdout) ?? lastJsonLine(result.stderr);
+    if (result.code !== 0 || result.timedOut) {
+      const code = result.timedOut ? "\u8D85\u65F6" : exitCodeReason(result.code);
+      const detail = (json3 !== void 0 && typeof json3.error === "string" ? json3.error : "") || (json3 !== void 0 && typeof json3.suggestion === "string" ? json3.suggestion : "") || (result.stderr || result.stdout).trim().split(/\r?\n/).slice(-3).join(" ").slice(0, 300);
+      const login = result.code === 3 ? `\u3002\u4E0B\u4E00\u6B65\uFF1A${TRIPO_LOGIN_HINT}` : "";
+      return { ok: false, message: `Tripo \u547D\u4EE4\u5931\u8D25\uFF08${code}\uFF09\uFF1A${detail}${login}`, raw: json3 ?? void 0 };
+    }
+    const files = collectFiles(json3 ?? {}).map(absolute);
+    const taskId = pickString(json3, ["task_id", "taskId", "id"]);
+    const preview = pickString(json3, ["preview_image", "previewImage", "preview"]);
+    return {
+      ok: true,
+      files,
+      ...taskId === void 0 ? {} : { taskId },
+      ...preview === void 0 ? {} : { previewImage: absolute(preview) },
+      ...json3 === void 0 ? {} : { raw: json3 }
+    };
+  }
+  function commonArgs(input) {
+    const out = path19.isAbsolute(outDir) ? outDir : path19.resolve(outDir);
+    const params = (input.params ?? []).map((row) => `--param ${row.key}=${row.value}`);
+    return [
+      ...input.model === void 0 || input.model.trim() === "" ? [] : ["--model", input.model.trim()],
+      ...input.then === void 0 || input.then.trim() === "" ? [] : ["--then", input.then.trim()],
+      ...input.preset === void 0 || input.preset.trim() === "" ? [] : ["--for", input.preset.trim()],
+      ...params,
+      "--json",
+      "--no-open",
+      "--yes",
+      "-o",
+      out
+    ];
+  }
+  return {
+    id: "tripo",
+    label: "Tripo 3D",
+    async probe() {
+      const cli = locate();
+      if (cli === void 0) {
+        return { id: "tripo", label: "Tripo 3D", available: false, reason: "\u6CA1\u5B89\u88C5 tripo \u547D\u4EE4", hint: TRIPO_INSTALL_HINT };
+      }
+      return { id: "tripo", label: "Tripo 3D", available: true, cliPath: cli };
+    },
+    /** 自愈：CLI 在不在 → 登录态在不在。**不偷偷装、不偷偷起授权**，除非调用方显式要求。 */
+    async preflight(options) {
+      const notes = [];
+      let cli = locate();
+      if (cli === void 0) {
+        if (options.autoInstall !== true) {
+          return { ok: false, message: `Tripo 3D \u901A\u9053\u4E0D\u53EF\u7528\uFF1A\u6CA1\u5B89\u88C5 tripo \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${TRIPO_INSTALL_HINT}\uFF08\u518D\u8C03\u4E00\u6B21\u5E76\u4F20 autoInstall:true \u53EF\u81EA\u52A8\u88C5\uFF09` };
+        }
+        const install = await deps.run(["npm", "i", "-g", "tripo-cli"], { env: {}, timeoutMs: 3e5 });
+        if (install.code !== 0) return { ok: false, message: `\u81EA\u52A8\u5B89\u88C5 tripo-cli \u5931\u8D25\uFF08exit ${install.code}\uFF09\uFF1A${(install.stderr || "").slice(-200)}` };
+        notes.push("\u5DF2\u5B89\u88C5 tripo-cli");
+        cli = locate();
+        if (cli === void 0) return { ok: false, message: "\u88C5\u5B8C\u4ECD\u627E\u4E0D\u5230 tripo \u547D\u4EE4\uFF08PATH \u53EF\u80FD\u9700\u8981\u91CD\u5F00\u7EC8\u7AEF\uFF09" };
+      }
+      const who = await runTripo(deps.run, cli, ["whoami", "--json"], { timeoutMs: 6e4 });
+      if (who.code === 3) {
+        return { ok: false, message: `Tripo \u672A\u767B\u5F55\u3002\u4E0B\u4E00\u6B65\uFF1A${TRIPO_LOGIN_HINT}`, needsUser: true };
+      }
+      if (who.code !== 0) {
+        return { ok: false, message: `Tripo \u767B\u5F55\u6001\u68C0\u67E5\u5931\u8D25\uFF08exit ${who.code}\uFF09\uFF1A${(who.stderr || "").trim().slice(-200)}` };
+      }
+      return { ok: true, notes };
+    },
+    async generateModel(input) {
+      if (input.prompt.trim() === "") return { ok: false, message: "\u63D0\u793A\u8BCD\u4E0D\u80FD\u4E3A\u7A7A" };
+      const dry = input.dryRun === true ? ["--dry-run"] : [];
+      const base = commonArgs(input);
+      const image = (input.images ?? []).map((one) => one.trim()).filter((one) => one !== "")[0];
+      if (image !== void 0) {
+        return await call(["make", image, ...dry, ...base], generateTimeoutMs);
+      }
+      return await call(["make", input.prompt, ...dry, ...base], generateTimeoutMs);
+    },
+    async process(input) {
+      const step = input.step.trim();
+      if (step === "") return { ok: false, message: "step \u4E0D\u80FD\u4E3A\u7A7A\uFF08texture / rig / animate / decimate / convert / segment\uFF09" };
+      const out = path19.isAbsolute(input.outDir ?? outDir) ? input.outDir ?? outDir : path19.resolve(input.outDir ?? outDir);
+      const params = (input.params ?? []).map((row) => `--param ${row.key}=${row.value}`);
+      const group = step === "rig" || step === "animate" || step === "retarget" ? "anim" : step === "decimate" || step === "uv" || step === "complete" || step === "segment" ? "mesh" : "model";
+      return await call([group, step, input.input, ...params, "--json", "--no-open", "--yes", "-o", out], generateTimeoutMs);
+    },
+    async task(id, options = {}) {
+      return await call(
+        ["task", "get", id, ...options.download === true ? ["--download", "-o", path19.resolve(options.outDir ?? outDir)] : [], "--json", "--no-open"],
+        3e5
+      );
+    },
+    async balance() {
+      const cli = locate();
+      if (cli === void 0) return { ok: false, message: `\u6CA1\u627E\u5230 tripo \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${TRIPO_INSTALL_HINT}` };
+      const result = await runTripo(deps.run, cli, ["balance", "--json"], { timeoutMs: 6e4 });
+      const json3 = lastJsonLine(result.stdout) ?? lastJsonLine(result.stderr);
+      if (result.code !== 0) {
+        return { ok: false, message: `\u67E5\u8BE2\u4F59\u989D\u5931\u8D25\uFF08${exitCodeReason(result.code)}\uFF09\uFF1A${json3 !== void 0 && typeof json3.error === "string" ? json3.error : (result.stderr || "").slice(-200)}` };
+      }
+      const total = pickString(json3, ["balance", "total", "credit", "credits"]);
+      return total === void 0 ? { ok: true } : { ok: true, totalRemain: total };
+    }
+  };
+}
+function defaultTripoOutDir(dshHome) {
+  return path19.join(dshHome, "storages", "dsh-remote-dafeiyu", "tripo-output");
+}
+
+// src/xyq/tripo/tools.ts
+var OUT = {
+  schema: { type: "string" },
+  render: (_args, value) => [{ type: "text", text: String(value) }]
+};
+function resultText2(title, result) {
+  if (!result.ok) return `${title}\u5931\u8D25\uFF1A${result.message ?? "\u672A\u77E5\u539F\u56E0"}`;
+  const out = [title + "\u5B8C\u6210"];
+  const files = result.files ?? [];
+  if (files.length > 0) {
+    out.push(`${files.length} \u4E2A\u6587\u4EF6\uFF1A`);
+    for (const file of files) out.push("- " + file);
+  }
+  if (result.previewImage !== void 0) out.push("\u9884\u89C8\u56FE\uFF1A" + result.previewImage);
+  if (result.taskId !== void 0) out.push("\u4EFB\u52A1\uFF1A" + result.taskId + "\uFF08\u53EF\u5582 tripo_task \u67E5\u72B6\u6001\uFF0C@last \u4E5F\u53EF\uFF09");
+  return out.join("\n");
+}
+function paramList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const row of raw) {
+    if (typeof row === "string") {
+      const at = row.indexOf("=");
+      if (at > 0) out.push({ key: row.slice(0, at).trim(), value: row.slice(at + 1).trim() });
+      continue;
+    }
+    if (row !== null && typeof row === "object") {
+      const record = row;
+      const key = typeof record.key === "string" ? record.key.trim() : "";
+      const value = record.value === void 0 ? "" : String(record.value);
+      if (key !== "") out.push({ key, value });
+    }
+  }
+  return out;
+}
+function str2(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function toInput(args, dryRun) {
+  const images = Array.isArray(args.images) ? args.images.map((one) => String(one).trim()).filter((one) => one !== "") : [];
+  return {
+    prompt: str2(args.prompt),
+    ...images.length === 0 ? {} : { images },
+    ...str2(args.model) === "" ? {} : { model: str2(args.model) },
+    ...str2(args.then) === "" ? {} : { then: str2(args.then) },
+    ...str2(args.preset) === "" ? {} : { preset: str2(args.preset) },
+    ...str2(args.outDir) === "" ? {} : { outDir: str2(args.outDir) },
+    params: paramList(args.params),
+    dryRun: dryRun || args.dryRun === true
+  };
+}
+function tripoTools(deps = {}) {
+  const channelOf2 = () => {
+    if (deps.channel === void 0) throw new Error("Tripo 3D \u901A\u9053\u6CA1\u63A5\u4E0A\uFF08\u63D2\u4EF6\u542F\u52A8\u65F6\u6CA1\u6302\u5230 tripo \u670D\u52A1\uFF09");
+    return deps.channel;
+  };
+  const ensureReady = async (channel) => {
+    const state = await channel.preflight?.({ autoInstall: false, autoLogin: false });
+    if (state !== void 0 && state.ok !== true) throw new Error(state.message);
+  };
+  const generationParams = {
+    prompt: { type: "string", description: "\u60F3\u8981\u7684\u4E1C\u897F\uFF08\u4E2D\u6587\u5373\u53EF\uFF09\u3002\u56FE\u751F 3D \u65F6\u4E5F\u53EF\u4EE5\u53EA\u586B images\u3002" },
+    images: { type: "array", items: { type: "string" }, description: "\u53C2\u8003\u56FE\u672C\u5730\u8DEF\u5F84\uFF08\u7ED9\u4E86\u5C31\u8D70\u56FE\u751F 3D\uFF09\u3002\u76EE\u524D\u53EA\u7528\u7B2C\u4E00\u5F20\u3002" },
+    model: { type: "string", description: "\u6A21\u578B\u522B\u540D\uFF1AP2\uFF08\u9ED8\u8BA4\uFF09/ H3.5 / H3.1 / P1\uFF1B\u539F\u6837\u4EA4\u7ED9 CLI \u7684 --model\u3002" },
+    then: { type: "string", description: "\u540E\u5904\u7406\u94FE\uFF0C\u4F8B\u5982 texture,rig,convert:fbx\uFF08\u5BF9\u5E94 --then\uFF09\u3002" },
+    preset: { type: "string", description: "\u573A\u666F\u9884\u8BBE\uFF1Agame-mobile / game-pc / film / print / ar-web / anim / toy\u3002" },
+    params: { type: "array", items: { type: "string" }, description: "\u989D\u5916 API \u53C2\u6570\uFF0C\u5199\u6CD5 key=value\uFF08\u4F8B\u5982 pbr=true\u3001quad=true\uFF09\uFF1B\u53EF\u4F20\u591A\u6761\u3002" },
+    dryRun: { type: "boolean", description: "\u53EA\u505A\u8BA1\u5212\u4E0D\u6263\u79EF\u5206\uFF08--dry-run\uFF09\u3002\u5148\u7528\u5B83\u770B\u8981\u8DD1\u4EC0\u4E48\u3002" },
+    outDir: { type: "string", description: "\u4EA7\u7269\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09\uFF1B\u4E0D\u7ED9\u5C31\u843D\u63D2\u4EF6\u7684 tripo-output \u76EE\u5F55\u3002" }
+  };
+  return [
+    {
+      name: "tripo_plan",
+      description: "\u5148\u7528 dry-run \u770B\u8BA1\u5212\uFF1A\u7ED9\u540C\u6837\u7684 prompt/images/model\uFF0C\u8FD4\u56DE CLI \u6253\u7B97\u7528\u4EC0\u4E48\u6A21\u578B\u3001\u8DD1\u54EA\u4E9B\u6B65\u9AA4\uFF0C**\u4E0D\u6263\u79EF\u5206**\u3002\u6B63\u5F0F\u751F\u6210\u524D\u5EFA\u8BAE\u5148\u8C03\u5B83\u4E00\u6B21\u3002",
+      parameters: { type: "object", properties: generationParams, required: ["prompt"] },
+      output: OUT,
+      timeoutMs: 12e4,
+      async execute(args) {
+        const input = args ?? {};
+        const channel = channelOf2();
+        await ensureReady(channel);
+        const result = await channel.generateModel(toInput(input, true));
+        if (!result.ok) throw new Error(result.message ?? "\u8BA1\u5212\u5931\u8D25");
+        return "\u8BA1\u5212\uFF08\u672A\u6263\u79EF\u5206\uFF09\uFF1A\n" + JSON.stringify(result.raw ?? {}, null, 2).slice(0, 4e3);
+      }
+    },
+    {
+      name: "tripo_text_to_3d",
+      description: "\u4E00\u53E5\u8BDD\u751F\u6210 3D \u6A21\u578B\uFF08\u6587\u751F 3D\uFF09\uFF1A\u9ED8\u8BA4 P2 \u6A21\u578B\u5E26\u8D34\u56FE\uFF0C\u4EA7\u7269\u9ED8\u8BA4 GLB \u843D\u76D8\uFF0C\u8FD4\u56DE\u672C\u5730\u7EDD\u5BF9\u8DEF\u5F84\u3002\u8017\u65F6\u901A\u5E38 3~6 \u5206\u949F\u3001\u6309\u6B21\u6263\u79EF\u5206\u3002",
+      parameters: { type: "object", properties: generationParams, required: ["prompt"] },
+      output: OUT,
+      timeoutMs: 15e5,
+      async execute(args) {
+        const input = args ?? {};
+        if (str2(input.prompt) === "") throw new Error("prompt \u4E0D\u80FD\u4E3A\u7A7A");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText2("\u751F\u6210 3D \u6A21\u578B", await channel.generateModel(toInput(input, false)));
+      }
+    },
+    {
+      name: "tripo_image_to_3d",
+      description: "\u62FF\u4E00\u5F20\u56FE\u7247\u751F\u6210 3D \u6A21\u578B\uFF08\u56FE\u751F 3D\uFF09\uFF1Aimages \u4F20\u672C\u5730\u56FE\u7247\u7EDD\u5BF9\u8DEF\u5F84\uFF08\u53EA\u7528\u7B2C\u4E00\u5F20\uFF09\u3002\u4EA7\u7269 GLB \u843D\u76D8\u5E76\u56DE\u7EDD\u5BF9\u8DEF\u5F84\u3002",
+      parameters: { type: "object", properties: generationParams, required: ["images"] },
+      output: OUT,
+      timeoutMs: 15e5,
+      async execute(args) {
+        const input = args ?? {};
+        const images = Array.isArray(input.images) ? input.images.map((one) => String(one)) : [];
+        if (images.length === 0) throw new Error("images \u81F3\u5C11\u7ED9\u4E00\u5F20\u672C\u5730\u56FE\u7247\u8DEF\u5F84");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText2("\u56FE\u751F 3D", await channel.generateModel(toInput(input, false)));
+      }
+    },
+    {
+      name: "tripo_process",
+      description: "\u5BF9\u5DF2\u6709\u6A21\u578B\u518D\u52A0\u5DE5\u4E00\u6B65\uFF1Astep=texture\uFF08AI \u8D34\u56FE\uFF09/ rig\uFF08\u7ED1\u9AA8\uFF09/ animate\uFF08\u52A8\u753B\uFF09/ decimate\uFF08\u51CF\u9762\uFF09/ convert\uFF08\u8F6C\u683C\u5F0F\uFF09/ segment\uFF08\u90E8\u4EF6\u62C6\u5206\uFF09/ uv\uFF08\u5C55 UV\uFF09\u3002input \u4F20\u672C\u5730 GLB \u8DEF\u5F84\u6216\u4EFB\u52A1 id\uFF08\u53EF\u7528 @last / @name\uFF09\u3002",
+      parameters: {
+        type: "object",
+        properties: {
+          step: { type: "string", enum: ["texture", "rig", "animate", "decimate", "convert", "segment", "uv"] },
+          input: { type: "string", description: "\u672C\u5730\u6A21\u578B\u8DEF\u5F84\u6216\u4EFB\u52A1 id\uFF08@last / @name \u90FD\u884C\uFF09\u3002" },
+          params: { type: "array", items: { type: "string" }, description: "\u989D\u5916\u53C2\u6570 key=value\uFF0C\u4F8B\u5982 format=fbx\u3001face_limit=5000\u3002" },
+          outDir: { type: "string", description: "\u4EA7\u7269\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09\u3002" }
+        },
+        required: ["step", "input"]
+      },
+      output: OUT,
+      timeoutMs: 15e5,
+      async execute(args) {
+        const input = args ?? {};
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText2("3D \u540E\u5904\u7406\uFF08" + str2(input.step) + "\uFF09", await channel.process({
+          step: str2(input.step),
+          input: str2(input.input),
+          params: paramList(input.params),
+          ...str2(input.outDir) === "" ? {} : { outDir: str2(input.outDir) }
+        }));
+      }
+    },
+    {
+      name: "tripo_task",
+      description: "\u67E5\u4E00\u4E2A 3D \u4EFB\u52A1\u7684\u72B6\u6001\uFF1A\u4F20\u4EFB\u52A1 id \u6216 @last / @name\uFF1Bdownload:true \u65F6\u628A\u4EA7\u7269\u4E0B\u8F7D\u56DE\u6765\u5E76\u56DE\u672C\u5730\u7EDD\u5BF9\u8DEF\u5F84\u3002",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "\u4EFB\u52A1 id\uFF0C\u6216 @last / @name\u3002" },
+          download: { type: "boolean", description: "\u4E3A true \u65F6\u4E0B\u8F7D\u4EA7\u7269\u5230\u672C\u5730\u3002" },
+          outDir: { type: "string", description: "\u4E0B\u8F7D\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09\u3002" }
+        },
+        required: ["id"]
+      },
+      output: OUT,
+      timeoutMs: 6e5,
+      async execute(args) {
+        const input = args ?? {};
+        const channel = channelOf2();
+        const result = await channel.task(str2(input.id), {
+          download: input.download === true,
+          ...str2(input.outDir) === "" ? {} : { outDir: str2(input.outDir) }
+        });
+        if (!result.ok) throw new Error(result.message ?? "\u67E5\u8BE2\u5931\u8D25");
+        return "\u4EFB\u52A1\u72B6\u6001\uFF1A\n" + JSON.stringify(result.raw ?? {}, null, 2).slice(0, 4e3);
+      }
+    },
+    {
+      name: "tripo_balance",
+      description: "\u67E5 Tripo \u8D26\u53F7\u5269\u4F59\u79EF\u5206\uFF08\u4E0D\u6263\u79EF\u5206\uFF09\u3002\u751F\u6210\u524D\u60F3\u77E5\u9053\u591F\u4E0D\u591F\u5C31\u7528\u5B83\u3002",
+      parameters: { type: "object", properties: {} },
+      output: OUT,
+      timeoutMs: 6e4,
+      async execute() {
+        const result = await channelOf2().balance();
+        if (!result.ok) throw new Error(result.message ?? "\u67E5\u8BE2\u4F59\u989D\u5931\u8D25");
+        return result.totalRemain === void 0 ? "Tripo \u4F59\u989D\u67E5\u8BE2\u6210\u529F\uFF08\u8FD4\u56DE\u91CC\u6CA1\u5E26\u6570\u503C\uFF09" : "Tripo \u5269\u4F59\u79EF\u5206\uFF1A" + result.totalRemain;
+      }
+    }
+  ];
+}
+
 // src/xyq/start.ts
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
@@ -5698,21 +6112,26 @@ function startXyq(ctx, deps) {
   const probe = {};
   const packageRoot2 = (() => {
     try {
-      return path18.resolve(path18.dirname(fileURLToPath2(import.meta.url)), "..", "..");
+      return path20.resolve(path20.dirname(fileURLToPath2(import.meta.url)), "..", "..");
     } catch {
       return process.cwd();
     }
   })();
-  const skillAssetsRoot = path18.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
+  const skillAssetsRoot = path20.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
   const run = deps.run ?? defaultCliRunner;
   const resolveCli = deps.resolveCli ?? (() => resolveCliPath(run, { log: (message, fields) => deps.log(message, fields) }));
   const configFile = resolveXyqConfigFile(deps.dshHome);
-  const outDir = path18.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
+  const outDir = path20.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
   const jimengChannel = deps.jimengChannel ?? createJimengService({
     run,
     log: deps.log,
-    outDir: deps.jimengOutDir ?? path18.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
+    outDir: deps.jimengOutDir ?? path20.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
     ...deps.jimengLocateDeps === void 0 ? {} : { locateDeps: deps.jimengLocateDeps }
+  });
+  const tripoChannel = createTripoService({
+    run,
+    log: deps.log,
+    outDir: defaultTripoOutDir(deps.dshHome)
   });
   const canvasCli = createCanvasCli({ run });
   const canvasService = createCanvasService({ cli: canvasCli, log: deps.log });
@@ -5747,8 +6166,8 @@ function startXyq(ctx, deps) {
         [XYQ_RESULT_ROUTE, xyqResultHandler(routeDeps)],
         [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)]
       ];
-      for (const [path19, handler] of registers) {
-        disposers.push(web.register({ kind: "exact", path: path19, auth: "anonymous", handler }));
+      for (const [path21, handler] of registers) {
+        disposers.push(web.register({ kind: "exact", path: path21, auth: "anonymous", handler }));
       }
       unregister = () => {
         for (const dispose of disposers.splice(0)) dispose();
@@ -5821,7 +6240,9 @@ function startXyq(ctx, deps) {
       try {
         const definitions = [
           ...xyqTools(service, { guideBody: () => readXyqSkillBody(skillAssetsRoot), canvas: canvasService }),
-          ...canvasTools(canvasService, { maxCredits: config.canvasMaxCredits })
+          ...canvasTools(canvasService, { maxCredits: config.canvasMaxCredits }),
+          // 0.12.0（2026-12-14）：Tripo 3D 工具组——与生图/生视频并列的第二组工具，产物是网格资产。
+          ...tripoTools({ channel: tripoChannel })
         ];
         for (const tool of definitions) host.register(tool);
         toolsRegistered = true;
