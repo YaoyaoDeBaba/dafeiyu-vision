@@ -48,6 +48,12 @@ interface Registerable {
   register(route: {
     kind: 'exact'
     path: string
+    /**
+     * DSH 0.3.0 起路由准入默认 `required`（没有准入 peer 就 401/503）：鲸鱼做梦的
+     * 设置页分栏在浏览器里直取这些回环路由，所以**每条都要显式 anonymous**。
+     * 防线在 handler 里（xyq/routes.ts 的 rejected()：hostIsLoopback + origin 检查）。
+     */
+    auth?: 'anonymous' | 'required' | 'deny'
     handler: (request: IncomingMessage, response: ServerResponse) => unknown
   }): () => void
 }
@@ -149,7 +155,9 @@ export function startXyq(
         [XYQ_RESULT_ROUTE, xyqResultHandler(routeDeps)],
         [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)],
       ]
-      for (const [path, handler] of registers) disposers.push(web!.register({ kind: 'exact', path, handler }))
+      for (const [path, handler] of registers) {
+        disposers.push(web!.register({ kind: 'exact', path, auth: 'anonymous', handler }))
+      }
       unregister = () => {
         for (const dispose of disposers.splice(0)) dispose()
       }

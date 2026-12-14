@@ -594,7 +594,7 @@ function registerVisionRoutes(webServer, deps) {
     }
   }));
   try {
-    for (const definition of wrapped) off.push(webServer.register(definition));
+    for (const definition of wrapped) off.push(webServer.register({ ...definition, auth: "anonymous" }));
   } catch (error) {
     for (const unregister of off.splice(0)) {
       try {
@@ -5747,7 +5747,9 @@ function startXyq(ctx, deps) {
         [XYQ_RESULT_ROUTE, xyqResultHandler(routeDeps)],
         [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)]
       ];
-      for (const [path19, handler] of registers) disposers.push(web.register({ kind: "exact", path: path19, handler }));
+      for (const [path19, handler] of registers) {
+        disposers.push(web.register({ kind: "exact", path: path19, auth: "anonymous", handler }));
+      }
       unregister = () => {
         for (const dispose of disposers.splice(0)) dispose();
       };

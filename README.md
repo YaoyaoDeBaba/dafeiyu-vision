@@ -44,6 +44,8 @@
 > `vision/routes.ts` 与 `xyq/routes.ts` 的 `../pill/routes.js` → `../http/guards.js`；
 > `xyq/config.ts` 的 `../memory/service.js` → `../paths.js`。被 import 的函数**逐字照抄**。
 
+> **路由准入（2026-12，DSH 0.3.0）**：`webServer.register` 的 `auth` 缺省是 `required`，识图 5 条 + 鲸鱼做梦 8 条设置页路由都**显式**写 `auth:'anonymous'`，否则浏览器侧「Failed to fetch」、分栏空白。准入不是防线：每条 handler 先过 `rejected()`（hostIsLoopback + origin）+ CORS/预检。判据见 `tests/routes-auth.test.ts`（静态扫注册调用 + 运行期逐条断言）。
+
 ### 浏览器侧（`tsconfig.client.json` 面）
 
 | 本包路径 | 来源 | 说明 |

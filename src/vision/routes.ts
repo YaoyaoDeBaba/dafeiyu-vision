@@ -273,8 +273,23 @@ export function visionWebLoginHandler(deps: VisionRouteDeps) {
   }
 }
 
-/** 注册路由并返回注销函数（与 `registerPillRoutes` 同款：一起挂、一起回滚）。 */export function registerVisionRoutes(
-  webServer: { register(route: { kind: 'exact'; path: string; handler: (request: IncomingMessage, response: ServerResponse) => unknown }): () => void },
+/**
+ * 注册路由并返回注销函数（与 `registerPillRoutes` 同款：一起挂、一起回滚）。
+ *
+ * `auth: 'anonymous'` 是**必须的**：DSH 0.3.0 起 `webServer.register` 的准入默认
+ * `required`，设置页在浏览器里取配置/模型/登录态会被挡成 401/503（表现为
+ * 「Failed to fetch」、分栏空白）。防线仍在 handler 里：每条都先过 `rejected()`
+ * （hostIsLoopback + originIsLoopbackOrAbsent），再叠 CORS/preflight。
+ */
+export function registerVisionRoutes(
+  webServer: {
+    register(route: {
+      kind: 'exact'
+      path: string
+      auth?: 'anonymous' | 'required' | 'deny'
+      handler: (request: IncomingMessage, response: ServerResponse) => unknown
+    }): () => void
+  },
   deps: VisionRouteDeps,
 ): () => void {
   const definitions = [
@@ -299,7 +314,9 @@ export function visionWebLoginHandler(deps: VisionRouteDeps) {
     },
   }))
   try {
-    for (const definition of wrapped) off.push(webServer.register(definition))
+    /* auth 必须**在这里显式写死**：DSH 0.3.0 起缺省是 required，靠默认会让设置页
+     * 在浏览器里 401/503。规则见 tests/routes-auth.test.ts 的静态判据。 */
+    for (const definition of wrapped) off.push(webServer.register({ ...definition, auth: 'anonymous' }))
   } catch (error) {
     for (const unregister of off.splice(0)) {
       try {
