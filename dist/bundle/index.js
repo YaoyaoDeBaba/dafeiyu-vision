@@ -3124,7 +3124,9 @@ function ensureCliScript(home = os2.homedir()) {
   return path9.join(home, ".agents", "skills", "xyq-skill", "scripts", "ensure-cli.js");
 }
 var defaultCliRunner = (args, options) => new Promise((resolve) => {
-  const child = spawn2(cliPathForRun(args), args.slice(1), {
+  const target = cliPathForRun(args);
+  const spawned = spawnArgsFor(target, args.slice(1));
+  const child = spawn2(spawned.command, spawned.argv, {
     env: { ...process.env, ...options.env },
     windowsHide: true,
     // 同 sprite/browser.ts 的理由：**别继承宿主的工作目录**。
@@ -3160,6 +3162,11 @@ var defaultCliRunner = (args, options) => new Promise((resolve) => {
 });
 function cliPathForRun(args) {
   return args[0] ?? "";
+}
+function spawnArgsFor(target, argv, platform = process.platform) {
+  if (platform !== "win32") return { command: target, argv };
+  if (!/\.(cmd|bat)$/i.test(target)) return { command: target, argv };
+  return { command: process.env.ComSpec || "cmd.exe", argv: ["/d", "/s", "/c", target, ...argv] };
 }
 var XYQ_INSTALL_TIMEOUT_MS = 18e4;
 function truncateTail(text, limit = 64 * 1024) {

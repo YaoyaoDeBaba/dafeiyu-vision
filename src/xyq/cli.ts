@@ -93,7 +93,9 @@ export function ensureCliScript(home = os.homedir()): string {
 
 export const defaultCliRunner: CliRunner = (args, options) =>
   new Promise<CliRunResult>((resolve) => {
-    const child = spawn(cliPathForRun(args), args.slice(1), {
+    const target = cliPathForRun(args)
+    const spawned = spawnArgsFor(target, args.slice(1))
+    const child = spawn(spawned.command, spawned.argv, {
       env: { ...process.env, ...options.env },
       windowsHide: true,
       // 同 sprite/browser.ts 的理由：**别继承宿主的工作目录**。
@@ -135,6 +137,24 @@ export const defaultCliRunner: CliRunner = (args, options) =>
  */
 function cliPathForRun(args: string[]): string {
   return args[0] ?? ''
+}
+
+/**
+ * Windows 上**不能直接 spawn 一个 .cmd/.bat**（Node 18.20.2+ 起为修 CVE-2024-27980 直接拒绝，
+ * 报 `spawn EINVAL`）。npm 全局装的 CLI 在 Windows 下正是 `tripo.cmd` 这种 shim，
+ * 所以这里统一换成 `cmd.exe /c "<path>" <args...>`。
+ *
+ * 2026-12-15 现场：设置页与悬浮面板的「刷新余额 / 登录」全部 500 + `spawn EINVAL`，就是这条。
+ * 非 Windows 或非 .cmd/.bat 原样返回。
+ */
+export function spawnArgsFor(
+  target: string,
+  argv: string[],
+  platform: NodeJS.Platform = process.platform,
+): { command: string; argv: string[] } {
+  if (platform !== 'win32') return { command: target, argv }
+  if (!/\.(cmd|bat)$/i.test(target)) return { command: target, argv }
+  return { command: process.env.ComSpec || 'cmd.exe', argv: ['/d', '/s', '/c', target, ...argv] }
 }
 
 /**
