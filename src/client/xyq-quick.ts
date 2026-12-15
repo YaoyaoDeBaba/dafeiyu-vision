@@ -36,7 +36,25 @@ const TRIPO_FORMATS: ReadonlyArray<{ value: string; text: string }> = [
   { value: 'stl', text: 'STL' },
 ]
 
-type Channel = 'xyq' | 'jimeng' | 'tripo'
+/** OpenBone 2D 骨骼动画路由（MIT 免费，无授权）。 */
+const OPENBONE_BASE = '/api/dsh-remote-dafeiyu/xyq/openbone'
+const OPENBONE_FORMATS: ReadonlyArray<{ value: string; text: string }> = [
+  { value: 'spritesheet', text: 'spritesheet（引擎序列帧）' },
+  { value: 'json', text: 'json（骨架数据）' },
+  { value: 'atlas', text: 'atlas（图集）' },
+  { value: 'web', text: 'web（网页单文件）' },
+  { value: 'gif', text: 'gif（预览动图）' },
+  { value: 'mp4', text: 'mp4（视频）' },
+  { value: 'png', text: 'png（逐帧 ZIP）' },
+]
+const OPENBONE_ENGINES: ReadonlyArray<{ value: string; text: string }> = [
+  { value: 'generic', text: 'generic' },
+  { value: 'unity', text: 'unity' },
+  { value: 'godot', text: 'godot' },
+  { value: 'flutter', text: 'flutter' },
+]
+
+type Channel = 'xyq' | 'jimeng' | 'tripo' | 'openbone'
 
 interface ModelOption {
   type: 'image' | 'video'
@@ -221,7 +239,29 @@ export function mountXyqQuick(): XyqQuickHandle {
   tripoBlock.append(tripoImagesLabel, tripoImages, tripoImagesHint)
   /** 把文本框切成路径数组：去空行、去首尾空白、去引号。 */
   const readTripoImages = (): string[] => tripoImages.value.split(/\r?\n/).map((one) => one.trim().replace(/^["']|["']$/g, '')).filter((one) => one !== '')
-  panel.append(head, prompt, channelSelect, modelSelect, params, estimate, tripoBlock, balance, actions, status, result)
+  // OpenBone 专用区块：只有选中 openbone 时显示。输入是 .obone 路径，不是提示词。
+  const obBlock = doc.createElement('div')
+  obBlock.className = 'params'
+  obBlock.style.display = 'none'
+  const obFormatSelect = makeLabeledSelect(doc, obBlock, '导出格式', OPENBONE_FORMATS)
+  const obEngineSelect = makeLabeledSelect(doc, obBlock, '引擎（spritesheet）', OPENBONE_ENGINES)
+  const obInputLabel = doc.createElement('label')
+  obInputLabel.className = 'field'
+  obInputLabel.textContent = '.obone 文件路径'
+  obInputLabel.style.display = 'block'
+  obInputLabel.style.marginTop = '8px'
+  const obInput = doc.createElement('input')
+  obInput.type = 'text'
+  obInput.placeholder = 'C:\\工程\\hero.obone'
+  obInput.style.width = '100%'
+  obInput.style.boxSizing = 'border-box'
+  obInput.style.fontSize = '12px'
+  obBlock.append(obInputLabel, obInput)
+  const obHint = doc.createElement('div')
+  obHint.className = 'status'
+  obHint.textContent = '导入 Spine / 自动绑骨 / 渲染单帧请让 agent 调 openbone_* 工具。'
+  obBlock.append(obHint)
+  panel.append(head, prompt, channelSelect, modelSelect, params, estimate, tripoBlock, obBlock, balance, actions, status, result)
   doc.body.appendChild(panel)
   makeDraggable(panel, head, 'xyq')
 
@@ -274,14 +314,16 @@ export function mountXyqQuick(): XyqQuickHandle {
     const value = channelSelect.value
     if (value === 'jimeng') return 'jimeng'
     if (value === 'tripo') return 'tripo'
+    if (value === 'openbone') return 'openbone'
     return 'xyq'
   }
   const channelLabel = (): string => {
     const channel = currentChannel()
     if (channel === 'tripo') return 'Tripo 3D'
+    if (channel === 'openbone') return 'OpenBone'
     return channel === 'jimeng' ? '即梦' : '小云雀'
   }
-  /** 切成给生图/生视频的通道名（tripo 不走那些路由）。 */
+  /** 切成给生图/生视频的通道名（tripo / openbone 不走那些路由）。 */
   const mediaChannel = (): 'xyq' | 'jimeng' => (currentChannel() === 'jimeng' ? 'jimeng' : 'xyq')
   /** 显隐：tripo 时藏生图/生视频专用控件，显示 3D 区块。 */
   const syncChannelUi = (): void => {
@@ -290,7 +332,10 @@ export function mountXyqQuick(): XyqQuickHandle {
     params.style.display = is3d ? 'none' : ''
     estimate.style.display = is3d ? 'none' : ''
     tripoBlock.style.display = is3d ? '' : 'none'
-    generate.textContent = is3d ? '生成 3D' : '生成'
+    const isOb = currentChannel() === 'openbone'
+    obBlock.style.display = isOb ? '' : 'none'
+    prompt.style.display = isOb ? 'none' : ''
+    generate.textContent = is3d ? '生成 3D' : isOb ? '导出' : '生成'
   }
 
   const refreshBalance = async (): Promise<void> => {
@@ -503,9 +548,45 @@ export function mountXyqQuick(): XyqQuickHandle {
     }
   }
 
+  /** OpenBone：导出 .obone（长任务）。 */
+  const startOpenBone = async (): Promise<void> => {
+    const input = obInput.value.trim()
+    if (input === '') return setStatus('先填 .obone 文件路径')
+    const format = obFormatSelect.value
+    busy = true
+    generate.disabled = true
+    clearPoll()
+    result.textContent = ''
+    setStatus(`导出中（${format}）…精灵图/视频可能要几分钟`)
+    try {
+      const answer = await postJson(`${OPENBONE_BASE}`, {
+        action: 'export',
+        input,
+        format,
+        ...(format === 'spritesheet' ? { engine: obEngineSelect.value } : {}),
+      })
+      if (answer.ok !== true) throw new Error(String(answer.message ?? answer.error ?? '导出失败'))
+      const files = (Array.isArray(answer.files) ? answer.files : []).filter((f): f is string => typeof f === 'string' && f !== '')
+      setStatus(files.length === 0 ? String(answer.message ?? '已完成，但没拿到产物路径') : `完成，${files.length} 个文件`)
+      for (const file of files) {
+        const line = doc.createElement('div')
+        line.className = 'line'
+        line.textContent = file
+        line.style.wordBreak = 'break-all'
+        result.appendChild(line)
+      }
+    } catch (error) {
+      setStatus(`导出失败：${String((error as Error)?.message ?? error)}`)
+    } finally {
+      busy = false
+      generate.disabled = false
+    }
+  }
+
   const startGenerate = async (): Promise<void> => {
     if (busy) return
     if (currentChannel() === 'tripo') return startTripo()
+    if (currentChannel() === 'openbone') return startOpenBone()
     const option = selected()
     const text = prompt.value.trim()
     if (!option) return setStatus('先选一个模型')

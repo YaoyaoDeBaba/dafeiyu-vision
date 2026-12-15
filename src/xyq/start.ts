@@ -20,6 +20,7 @@ import {
   XYQ_STATUS_ROUTE,
   XYQ_TRIPO_GENERATE_ROUTE,
   XYQ_TRIPO_ROUTE,
+  XYQ_OPENBONE_ROUTE,
   xyqConfigHandler,
   xyqDescribeHandler,
   xyqFileHandler,
@@ -30,6 +31,7 @@ import {
   xyqTripoGenerateHandler,
   xyqTripoQueryHandler,
   xyqTripoRouter,
+  xyqOpenBoneRouter,
   type XyqRouteDeps,
 } from './routes.js'
 import { xyqTools } from './tools.js'
@@ -44,6 +46,8 @@ import { canvasTools } from './canvas/tools.js'
 import { createTripoService } from './tripo/service.js'
 import { tripoTools } from './tripo/tools.js'
 import { defaultTripoOutDir } from './tripo/service.js'
+import { createOpenBoneService, defaultOpenBoneOutDir } from './openbone/service.js'
+import { openboneTools } from './openbone/tools.js'
 import { fileURLToPath } from 'node:url'
 
 interface LooseContext {
@@ -88,6 +92,8 @@ export function startXyq(
     jimengLocateDeps?: LocateDeps
     /** 即梦产物落盘目录；默认 <dshHome>/storages/dsh-remote-dafeiyu/jimeng-output。 */
     jimengOutDir?: string
+    /** OpenBone 产物落盘目录；默认 <dshHome>/storages/dsh-remote-dafeiyu/openbone-output。 */
+    openboneOutDir?: string
     /**
      * 等 `tools` 服务（晚到服务）的轮询间隔，默认 500ms。
      * 测试注入用：让它更快跑到「晚到」的那一刻。
@@ -128,6 +134,13 @@ export function startXyq(
     run,
     log: deps.log,
     outDir: defaultTripoOutDir(deps.dshHome),
+  })
+  // OpenBone 2D 骨骼动画（0.17.0）：MIT 免费，无需授权；产物落 openbone-output。
+  // 与 Tripo 并列：Tripo 出 3D 网格，OpenBone 出 2D 骨骼/精灵图。
+  const openboneChannel = createOpenBoneService({
+    run,
+    log: deps.log,
+    outDir: deps.openboneOutDir ?? defaultOpenBoneOutDir(deps.dshHome),
   })
   // 即梦画布（只读起步）：**独立的 flag（--format json）与信封（{ok,data,error}）**，见 canvas/cli.ts
   const canvasCli = createCanvasCli({ run })
@@ -170,7 +183,7 @@ export function startXyq(
       return { code: 1, stdout: '', stderr: String((error as Error)?.message ?? error) }
     }
   }
-  const routeDeps: XyqRouteDeps = { service, outDir, log: deps.log, canvas: canvasService, tripo: tripoChannel }
+  const routeDeps: XyqRouteDeps = { service, outDir, log: deps.log, canvas: canvasService, tripo: tripoChannel, openbone: openboneChannel }
   const tryStart = (): void => {
     if (started || stopped) return
     started = true
@@ -187,6 +200,8 @@ export function startXyq(
         // 0.16.0 Tripo 3D：GET=状态/余额，POST=装/登录动作（同一路径按方法分发，不能注册两次）
         [XYQ_TRIPO_ROUTE, xyqTripoRouter(routeDeps, tripoRunCommand)],
         [XYQ_TRIPO_GENERATE_ROUTE, xyqTripoGenerateHandler(routeDeps)],
+        // 0.17.0 OpenBone 2D 骨骼动画
+        [XYQ_OPENBONE_ROUTE, xyqOpenBoneRouter(routeDeps)],
       ]
       for (const [path, handler] of registers) {
         disposers.push(web!.register({ kind: 'exact', path, auth: 'anonymous', handler }))
@@ -275,6 +290,7 @@ export function startXyq(
           ...canvasTools(canvasService, { maxCredits: config.canvasMaxCredits }),
           // 0.12.0（2026-12-14）：Tripo 3D 工具组——与生图/生视频并列的第二组工具，产物是网格资产。
           ...tripoTools({ channel: tripoChannel }),
+          ...openboneTools({ channel: openboneChannel }),
         ]
         for (const tool of definitions) host.register(tool)
         toolsRegistered = true

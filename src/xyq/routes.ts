@@ -42,6 +42,12 @@ export const XYQ_CANVAS_ROUTE = '/api/dsh-remote-dafeiyu/xyq/canvas'
 export const XYQ_TRIPO_ROUTE = '/api/dsh-remote-dafeiyu/xyq/tripo'
 /** 3D 生成（长任务，3~6 分钟）：POST {prompt, model, format, images?} */
 export const XYQ_TRIPO_GENERATE_ROUTE = '/api/dsh-remote-dafeiyu/xyq/tripo/generate'
+/**
+ * OpenBone 2D 骨骼动画（0.17.0，2026-12-15）：MIT 免费，无需授权。
+ *   GET  ?what=status        → 装没装 / 路径
+ *   POST {action:'export',input,format,...} → 导出（长任务）
+ */
+export const XYQ_OPENBONE_ROUTE = '/api/dsh-remote-dafeiyu/xyq/openbone'
 
 export interface XyqRouteDeps {
   service: XyqService
@@ -51,6 +57,8 @@ export interface XyqRouteDeps {
   canvas?: CanvasService
   /** Tripo 3D 通道（0.16.0）；没挂上时三条 tripo 路由如实回 unavailable。 */
   tripo?: GenerationChannel3D
+  /** OpenBone 2D 骨骼动画通道（0.17.0）。 */
+  openbone?: { probe(): Promise<{ available: boolean; cliPath?: string; reason?: string; hint?: string }>; export(input: { input: string; format: string; animation?: string; animations?: string; engine?: string; scale?: number; fps?: number; outName?: string; transparent?: boolean }): Promise<{ ok: boolean; message?: string; files?: string[] }>; summary(input: string): Promise<{ ok: boolean; message?: string; text?: string }>; render(input: { input: string; animation?: string; time?: number; bones?: boolean }): Promise<{ ok: boolean; message?: string; files?: string[] }> }
   log: (message: string, fields?: Record<string, string | number | boolean | undefined>) => void
 }
 
@@ -567,6 +575,94 @@ export function xyqTripoRouter(
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     if (request.method === 'POST') return action(request, response)
     return query(request, response)
+  }
+}
+
+
+/* ── OpenBone 2D 骨骼动画（0.17.0，2026-12-15）────────────────────── */
+
+/**
+ * GET /xyq/openbone?what=status   → 装没装、在哪
+ * POST /xyq/openbone              → {action:'export'|'render'|'summary', ...}
+ *
+ * OpenBone 是 MIT 免费软件，没有登录/授权这一步，所以 status 只报 availability。
+ */
+export function xyqOpenBoneRouter(deps: XyqRouteDeps) {
+  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    applyCors(request, response)
+    if (preflight(request, response)) return
+    const denied = rejected(request)
+    if (denied) {
+      json(response, 403, { ok: false, error: denied })
+      return
+    }
+    const openbone = deps.openbone
+    if (openbone === undefined) {
+      json(response, 200, { ok: false, available: false, message: 'OpenBone 通道没接上（插件启动时没挂到 openbone 服务）' })
+      return
+    }
+    try {
+      if (request.method !== 'POST') {
+        const probe = await openbone.probe()
+        json(response, 200, {
+          ok: true,
+          available: probe.available,
+          exe: probe.cliPath ?? '',
+          message: probe.available ? '' : `${probe.reason ?? '不可用'}；安装：${probe.hint ?? 'npm i -g @openbone/cli'}`,
+        })
+        return
+      }
+      if ((request.headers['x-drc-pair'] ?? '') !== '1') {
+        json(response, 403, { ok: false, error: '写操作要带 x-drc-pair: 1（本机回环）' })
+        return
+      }
+      const body = JSON.parse((await readBody(request)) || '{}') as Record<string, unknown>
+      const action = String(body.action ?? '').trim()
+      const input = String(body.input ?? '').trim()
+      if (input === '') {
+        json(response, 400, { ok: false, message: 'input 不能为空（.obone 文件路径）' })
+        return
+      }
+      if (action === 'summary') {
+        const out = await openbone.summary(input)
+        json(response, 200, { ok: out.ok, message: out.message ?? '', text: out.text ?? '' })
+        return
+      }
+      if (action === 'render') {
+        const out = await openbone.render({
+          input,
+          ...(typeof body.animation === 'string' && body.animation !== '' ? { animation: body.animation } : {}),
+          ...(typeof body.time === 'number' ? { time: body.time } : {}),
+          ...(body.bones === true ? { bones: true } : {}),
+        })
+        json(response, 200, { ok: out.ok, message: out.message ?? '', files: out.files ?? [] })
+        return
+      }
+      if (action === 'export') {
+        const format = String(body.format ?? '').trim()
+        if (format === '') {
+          json(response, 400, { ok: false, message: 'export 要给 format（spritesheet / json / web / gif / mp4 …）' })
+          return
+        }
+        const out = await openbone.export({
+          input,
+          format,
+          ...(typeof body.animation === 'string' && body.animation !== '' ? { animation: body.animation } : {}),
+          ...(typeof body.animations === 'string' && body.animations !== '' ? { animations: body.animations } : {}),
+          ...(typeof body.engine === 'string' && body.engine !== '' ? { engine: body.engine } : {}),
+          ...(typeof body.scale === 'number' ? { scale: body.scale } : {}),
+          ...(typeof body.fps === 'number' ? { fps: body.fps } : {}),
+          ...(typeof body.outName === 'string' && body.outName !== '' ? { outName: body.outName } : {}),
+          ...(body.transparent === true ? { transparent: true } : {}),
+        })
+        json(response, 200, { ok: out.ok, message: out.message ?? '', files: out.files ?? [] })
+        return
+      }
+      json(response, 400, { ok: false, error: `action 只能是 export / render / summary，收到的是「${action}」` })
+    } catch (error) {
+      deps.log('OpenBone 路由失败', { message: String((error as Error)?.message ?? error).slice(0, 160) })
+      json(response, 500, { ok: false, message: String((error as Error)?.message ?? error).slice(0, 300) })
+    }
   }
 }
 

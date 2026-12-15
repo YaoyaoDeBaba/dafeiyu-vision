@@ -117,6 +117,15 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
     const [tripoFormat, setTripoFormat] = useState<string>('glb')
     const [tripoGenBusy, setTripoGenBusy] = useState<boolean>(false)
     const [tripoGenState, setTripoGenState] = useState<string>('')
+    // OpenBone 2D 骨骼动画（0.17.0）：MIT 免费，状态只报装没装
+    const [obAvailable, setObAvailable] = useState<boolean>(false)
+    const [obExe, setObExe] = useState<string>('')
+    const [obState, setObState] = useState<string>('尚未检测')
+    const [obBusy, setObBusy] = useState<boolean>(false)
+    const [obInput, setObInput] = useState<string>('')
+    const [obFormat, setObFormat] = useState<string>('spritesheet')
+    const [obEngine, setObEngine] = useState<string>('generic')
+    const [obOut, setObOut] = useState<string>('')
 
     const load = async (): Promise<void> => {
       setBusy(true)
@@ -307,10 +316,56 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
       }
     }
 
+    /** OpenBone：查装没装（免费软件，没有登录态）。 */
+    const loadOpenBone = async (): Promise<void> => {
+      setObBusy(true)
+      try {
+        const s = await getJson(`${BASE}/openbone`)
+        if (s.ok !== true) {
+          setObAvailable(false)
+          setObState(String(s.message ?? s.error ?? 'OpenBone 检测失败'))
+          return
+        }
+        setObAvailable(s.available === true)
+        setObExe(String(s.exe ?? ''))
+        setObState(s.available === true ? 'OpenBone 已安装（MIT 免费，无需授权）' : String(s.message ?? '未安装'))
+      } catch (error) {
+        setObState(`OpenBone 检测失败：${String((error as Error)?.message ?? error)}`)
+      } finally {
+        setObBusy(false)
+      }
+    }
+
+    /** OpenBone：导出（长任务：精灵图/视频可能几分钟）。 */
+    const runOpenBoneExport = async (): Promise<void> => {
+      if (obInput.trim() === '') {
+        setObOut('先填 .obone 文件路径')
+        return
+      }
+      setObBusy(true)
+      setObOut('导出中…精灵图/视频可能要几分钟')
+      try {
+        const answer = await postJson(`${BASE}/openbone`, {
+          action: 'export',
+          input: obInput.trim(),
+          format: obFormat,
+          ...(obFormat === 'spritesheet' ? { engine: obEngine } : {}),
+        })
+        if (answer.ok !== true) throw new Error(String(answer.message ?? answer.error ?? '导出失败'))
+        const files = (Array.isArray(answer.files) ? answer.files : []).filter((f): f is string => typeof f === 'string')
+        setObOut(files.length === 0 ? String(answer.message ?? '已完成，但没拿到产物路径') : `完成，${files.length} 个文件：\n` + files.join('\n'))
+      } catch (error) {
+        setObOut(`导出失败：${String((error as Error)?.message ?? error)}`)
+      } finally {
+        setObBusy(false)
+      }
+    }
+
     useEffect?.(() => {
       void load()
       void loadCanvas()
       void loadTripo()
+      void loadOpenBone()
     }, [])
 
     if (cfg === null) {
@@ -463,6 +518,75 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
             ] }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: tripoGenState }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '生成模型按次扣积分，先用 tripo_plan 空跑报价再决定；请求失败会直接显示在上面。' }),
+          ],
+        }),
+        h('div', {
+          style: cardStyle,
+          children: [
+            h('span', { style: labelStyle, children: 'OpenBone（2D 骨骼动画）' }),
+            h('span', {
+              style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: '1.6' },
+              children:
+                'OpenBone 是 MIT 免费开源的 2D 骨骼动画工具（Spine 的开源替代），做的是 .obone 骨骼工程和精灵图/图集，不是 3D。' +
+                '工具：openbone_validate / openbone_summary / openbone_render / openbone_export / openbone_import / openbone_autorig。' +
+                '它能导入 Spine 3.8–4.2 的骨架 JSON，是把已有 Spine 工程搬过来的入口。',
+            }),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }, children: [
+              h('button', { type: 'button', style: buttonStyle, disabled: obBusy, onClick: () => void loadOpenBone(), children: '重新检测' }),
+            ] }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: obState }),
+            ...(obExe === '' ? [] : [h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: `CLI：${obExe}` })]),
+            ...(obAvailable
+              ? []
+              : [
+                  h('span', { style: labelStyle, children: '没装 CLI：先装再点「重新检测」' }),
+                  h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
+                    h('input', { readOnly: true, value: 'npm i -g @openbone/cli', style: { ...fieldStyle, width: '260px', fontFamily: 'monospace' } }),
+                  ] }),
+                ]),
+            h('span', { style: labelStyle, children: '导出：.obone 文件路径' }),
+            h('input', {
+              value: obInput,
+              placeholder: 'C:\\工程\\hero.obone',
+              style: { ...fieldStyle, width: '100%', boxSizing: 'border-box', fontFamily: 'monospace' },
+              onChange: (event: { target?: { value?: string } }) => setObInput(String(event?.target?.value ?? '')),
+            }),
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }, children: [
+              h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }, children: '导出格式' }),
+              h('select', {
+                value: obFormat,
+                style: { ...fieldStyle, width: 'auto' },
+                onChange: (event: { target?: { value?: string } }) => setObFormat(String(event?.target?.value ?? 'spritesheet')),
+                children: [
+                  h('option', { value: 'spritesheet', children: 'spritesheet（游戏引擎序列帧）' }),
+                  h('option', { value: 'json', children: 'json（骨架数据）' }),
+                  h('option', { value: 'atlas', children: 'atlas（图集）' }),
+                  h('option', { value: 'web', children: 'web（网页单文件）' }),
+                  h('option', { value: 'gif', children: 'gif（预览动图）' }),
+                  h('option', { value: 'mp4', children: 'mp4（视频）' }),
+                  h('option', { value: 'png', children: 'png（逐帧 ZIP）' }),
+                ],
+              }),
+              ...(obFormat === 'spritesheet'
+                ? [
+                    h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }, children: '引擎' }),
+                    h('select', {
+                      value: obEngine,
+                      style: { ...fieldStyle, width: 'auto' },
+                      onChange: (event: { target?: { value?: string } }) => setObEngine(String(event?.target?.value ?? 'generic')),
+                      children: [
+                        h('option', { value: 'generic', children: 'generic' }),
+                        h('option', { value: 'unity', children: 'unity' }),
+                        h('option', { value: 'godot', children: 'godot' }),
+                        h('option', { value: 'flutter', children: 'flutter' }),
+                      ],
+                    }),
+                  ]
+                : []),
+              h('button', { type: 'button', style: buttonStyle, disabled: obBusy || !obAvailable, onClick: () => void runOpenBoneExport(), children: obBusy ? '处理中…' : '导出' }),
+            ] }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }, children: obOut }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '导入 Spine / 自动绑骨 / 渲染单帧请让 agent 调 openbone_* 工具。' }),
           ],
         }),
         h('div', {

@@ -183,16 +183,16 @@ function promptOf(config, image) {
   const custom = typeof image.prompt === "string" ? image.prompt.trim() : "";
   return custom !== "" ? custom : config.prompt;
 }
-function deepGet(value, path21) {
+function deepGet(value, path23) {
   let cursor = value;
-  for (const key of path21) {
+  for (const key of path23) {
     if (cursor === null || typeof cursor !== "object") return void 0;
     cursor = cursor[key];
   }
   return cursor;
 }
-function splitPath(path21) {
-  return String(path21 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
+function splitPath(path23) {
+  return String(path23 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
 }
 function textFrom(value) {
   if (typeof value === "string") return value.trim();
@@ -918,8 +918,8 @@ async function launchCdpBrowser(options) {
       try {
         const shot = await call("Page.captureScreenshot", { format: "png" }, 15e3);
         if (shot?.data) {
-          const fs14 = await import("node:fs");
-          fs14.writeFileSync(file, Buffer.from(shot.data, "base64"));
+          const fs16 = await import("node:fs");
+          fs16.writeFileSync(file, Buffer.from(shot.data, "base64"));
         }
       } catch {
       }
@@ -3068,7 +3068,7 @@ function startVision(ctx, deps) {
 }
 
 // src/xyq/start.ts
-import path20 from "node:path";
+import path22 from "node:path";
 
 // src/xyq/service.ts
 import fs10 from "node:fs";
@@ -3658,8 +3658,8 @@ function resolveXyqConfigFile(dshHome = resolveDshHome(process.env)) {
   return path13.join(dshHome, "storages", "dsh-remote-dafeiyu", "xyq.json");
 }
 function clampInt2(value, min, max, fallback) {
-  const num = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
-  return Math.min(max, Math.max(min, num));
+  const num2 = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.min(max, Math.max(min, num2));
 }
 function normalizeXyqConfig(raw) {
   const value = raw && typeof raw === "object" ? raw : {};
@@ -4274,6 +4274,7 @@ var XYQ_RESULT_ROUTE = "/api/dsh-remote-dafeiyu/xyq/result";
 var XYQ_FILE_ROUTE = "/api/dsh-remote-dafeiyu/xyq/file";
 var XYQ_TRIPO_ROUTE = "/api/dsh-remote-dafeiyu/xyq/tripo";
 var XYQ_TRIPO_GENERATE_ROUTE = "/api/dsh-remote-dafeiyu/xyq/tripo/generate";
+var XYQ_OPENBONE_ROUTE = "/api/dsh-remote-dafeiyu/xyq/openbone";
 function json2(response, status, body) {
   const payload = JSON.stringify(body);
   response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) });
@@ -4485,14 +4486,14 @@ function xyqFileHandler(deps) {
     const url = new URL(request.url ?? "/", "http://localhost");
     const target = (url.searchParams.get("path") ?? "").trim();
     if (target === "") return json2(response, 400, { ok: false, error: "\u7F3A\u5C11 path" });
-    const path21 = await import("node:path");
-    const fs14 = await import("node:fs");
-    const resolved = path21.resolve(target);
-    const root = path21.resolve(deps.outDir);
-    if (!resolved.startsWith(root + path21.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
+    const path23 = await import("node:path");
+    const fs16 = await import("node:fs");
+    const resolved = path23.resolve(target);
+    const root = path23.resolve(deps.outDir);
+    if (!resolved.startsWith(root + path23.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
     try {
-      const data = fs14.readFileSync(resolved);
-      const ext = path21.extname(resolved).toLowerCase();
+      const data = fs16.readFileSync(resolved);
+      const ext = path23.extname(resolved).toLowerCase();
       const mime = ext === ".mp4" ? "video/mp4" : ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "application/octet-stream";
       response.writeHead(200, { "Content-Type": mime, "Content-Length": data.byteLength });
       if (request.method === "HEAD") response.end();
@@ -4663,6 +4664,84 @@ function xyqTripoRouter(deps, runCommand) {
   return async (request, response) => {
     if (request.method === "POST") return action(request, response);
     return query(request, response);
+  };
+}
+function xyqOpenBoneRouter(deps) {
+  return async (request, response) => {
+    applyCors(request, response);
+    if (preflight(request, response)) return;
+    const denied = rejected2(request);
+    if (denied) {
+      json2(response, 403, { ok: false, error: denied });
+      return;
+    }
+    const openbone = deps.openbone;
+    if (openbone === void 0) {
+      json2(response, 200, { ok: false, available: false, message: "OpenBone \u901A\u9053\u6CA1\u63A5\u4E0A\uFF08\u63D2\u4EF6\u542F\u52A8\u65F6\u6CA1\u6302\u5230 openbone \u670D\u52A1\uFF09" });
+      return;
+    }
+    try {
+      if (request.method !== "POST") {
+        const probe = await openbone.probe();
+        json2(response, 200, {
+          ok: true,
+          available: probe.available,
+          exe: probe.cliPath ?? "",
+          message: probe.available ? "" : `${probe.reason ?? "\u4E0D\u53EF\u7528"}\uFF1B\u5B89\u88C5\uFF1A${probe.hint ?? "npm i -g @openbone/cli"}`
+        });
+        return;
+      }
+      if ((request.headers["x-drc-pair"] ?? "") !== "1") {
+        json2(response, 403, { ok: false, error: "\u5199\u64CD\u4F5C\u8981\u5E26 x-drc-pair: 1\uFF08\u672C\u673A\u56DE\u73AF\uFF09" });
+        return;
+      }
+      const body = JSON.parse(await readBody2(request) || "{}");
+      const action = String(body.action ?? "").trim();
+      const input = String(body.input ?? "").trim();
+      if (input === "") {
+        json2(response, 400, { ok: false, message: "input \u4E0D\u80FD\u4E3A\u7A7A\uFF08.obone \u6587\u4EF6\u8DEF\u5F84\uFF09" });
+        return;
+      }
+      if (action === "summary") {
+        const out = await openbone.summary(input);
+        json2(response, 200, { ok: out.ok, message: out.message ?? "", text: out.text ?? "" });
+        return;
+      }
+      if (action === "render") {
+        const out = await openbone.render({
+          input,
+          ...typeof body.animation === "string" && body.animation !== "" ? { animation: body.animation } : {},
+          ...typeof body.time === "number" ? { time: body.time } : {},
+          ...body.bones === true ? { bones: true } : {}
+        });
+        json2(response, 200, { ok: out.ok, message: out.message ?? "", files: out.files ?? [] });
+        return;
+      }
+      if (action === "export") {
+        const format = String(body.format ?? "").trim();
+        if (format === "") {
+          json2(response, 400, { ok: false, message: "export \u8981\u7ED9 format\uFF08spritesheet / json / web / gif / mp4 \u2026\uFF09" });
+          return;
+        }
+        const out = await openbone.export({
+          input,
+          format,
+          ...typeof body.animation === "string" && body.animation !== "" ? { animation: body.animation } : {},
+          ...typeof body.animations === "string" && body.animations !== "" ? { animations: body.animations } : {},
+          ...typeof body.engine === "string" && body.engine !== "" ? { engine: body.engine } : {},
+          ...typeof body.scale === "number" ? { scale: body.scale } : {},
+          ...typeof body.fps === "number" ? { fps: body.fps } : {},
+          ...typeof body.outName === "string" && body.outName !== "" ? { outName: body.outName } : {},
+          ...body.transparent === true ? { transparent: true } : {}
+        });
+        json2(response, 200, { ok: out.ok, message: out.message ?? "", files: out.files ?? [] });
+        return;
+      }
+      json2(response, 400, { ok: false, error: `action \u53EA\u80FD\u662F export / render / summary\uFF0C\u6536\u5230\u7684\u662F\u300C${action}\u300D` });
+    } catch (error) {
+      deps.log("OpenBone \u8DEF\u7531\u5931\u8D25", { message: String(error?.message ?? error).slice(0, 160) });
+      json2(response, 500, { ok: false, message: String(error?.message ?? error).slice(0, 300) });
+    }
   };
 }
 
@@ -6251,6 +6330,440 @@ function tripoTools(deps = {}) {
   ];
 }
 
+// src/xyq/openbone/service.ts
+import fs15 from "node:fs";
+import path21 from "node:path";
+
+// src/xyq/openbone/cli.ts
+import fs14 from "node:fs";
+import path20 from "node:path";
+var OPENBONE_INSTALL_HINT = "npm i -g @openbone/cli\uFF08\u9700\u8981 Node.js \u2265 20\uFF09";
+function locateOpenBoneCli(deps = {}) {
+  const env = deps.env ?? process.env;
+  const platform = deps.platform ?? process.platform;
+  const exists = deps.exists ?? ((file) => {
+    try {
+      return fs14.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
+  const names = platform === "win32" ? ["openbone.cmd", "openbone.exe", "openbone.ps1", "openbone"] : ["openbone"];
+  const candidates = [];
+  const fromEnv = (env.OPENBONE_CLI_PATH ?? "").trim();
+  if (fromEnv !== "") candidates.push(fromEnv);
+  for (const dir of String(env.PATH ?? env.Path ?? "").split(path20.delimiter)) {
+    const one = dir.trim().replace(/^"|"$/g, "");
+    if (one === "") continue;
+    for (const name of names) candidates.push(path20.join(one, name));
+  }
+  for (const candidate of candidates) {
+    if (candidate !== "" && exists(candidate)) return candidate;
+  }
+  return void 0;
+}
+async function runOpenBone(run, cliPath, args, options = {}) {
+  return await run([cliPath, ...args], {
+    env: { NO_COLOR: "1", ...options.env ?? {} },
+    timeoutMs: options.timeoutMs ?? 3e5
+  });
+}
+function wrotePaths(stdout) {
+  const out = [];
+  for (const line of String(stdout ?? "").split(/\r?\n/)) {
+    const hit = /^\s*wrote\s+(.+?)\s*$/.exec(line);
+    if (hit !== null && hit[1] !== void 0 && hit[1] !== "") out.push(hit[1]);
+  }
+  return out;
+}
+function openboneError(result) {
+  const all = `${result.stdout ?? ""}
+${result.stderr ?? ""}`;
+  for (const line of all.split(/\r?\n/)) {
+    const hit = /^\s*error:\s*(.+?)\s*$/.exec(line);
+    if (hit !== null && hit[1] !== void 0) return hit[1];
+  }
+  const tail = all.trim().slice(-200);
+  return tail === "" ? `\u9000\u51FA\u7801 ${String(result.code)}` : tail;
+}
+
+// src/xyq/openbone/service.ts
+var ALLOWED_FORMATS = /* @__PURE__ */ new Set([
+  "obone",
+  "json",
+  "obonb",
+  "atlas",
+  "png",
+  "jpeg",
+  "apng",
+  "gif",
+  "psd",
+  "avi",
+  "mov",
+  "mp4",
+  "webm",
+  "spritesheet",
+  "web"
+]);
+var INPUT_EXT = /\.(obone|json|skel|atlas|png|jpe?g|webp)$/i;
+function createOpenBoneService(deps) {
+  const outDir = path21.isAbsolute(deps.outDir) ? deps.outDir : path21.resolve(deps.outDir);
+  const timeoutMs = deps.timeoutMs ?? 6e5;
+  const locate = deps.locate ?? (() => locateOpenBoneCli());
+  const abs = (p) => path21.isAbsolute(p) ? p : path21.resolve(p);
+  async function call(args, ms = timeoutMs, cwd) {
+    const cli = locate();
+    if (cli === void 0) return { ok: false, message: `\u6CA1\u627E\u5230 openbone \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${OPENBONE_INSTALL_HINT}` };
+    const result = await runOpenBone(deps.run, cli, args, { timeoutMs: ms });
+    return toResult(result);
+  }
+  function toResult(result) {
+    if (result.code !== 0) return { ok: false, message: openboneError(result) };
+    const files = wrotePaths(result.stdout).map((one) => path21.isAbsolute(one) ? one : path21.resolve(one));
+    const text = String(result.stdout ?? "").trim();
+    return { ok: true, ...files.length === 0 ? {} : { files }, ...text === "" ? {} : { text } };
+  }
+  function checkInput(input) {
+    const one = String(input ?? "").trim();
+    if (one === "") return "\u8F93\u5165\u8DEF\u5F84\u4E0D\u80FD\u4E3A\u7A7A";
+    const target = abs(one);
+    if (!INPUT_EXT.test(target)) return `\u53EA\u63A5\u53D7 .obone/.json/.skel/.atlas/\u56FE\u7247\uFF0C\u6536\u5230\u7684\u662F\u300C${path21.basename(target)}\u300D`;
+    if (!/[*?[]/.test(target) && !fs15.existsSync(target)) return `\u627E\u4E0D\u5230\u6587\u4EF6\uFF1A${target}`;
+    return void 0;
+  }
+  const needDir = (name) => {
+    const sub = String(name ?? "").trim() === "" ? `ob-${Date.now().toString(36)}` : String(name).trim().replace(/[\\/:*?"<>|]/g, "_");
+    const target = path21.join(outDir, sub);
+    fs15.mkdirSync(target, { recursive: true });
+    return target;
+  };
+  return {
+    id: "openbone",
+    label: "OpenBone",
+    /** 装没装。OpenBone 免费，没有登录这一步。 */
+    async probe() {
+      const cli = locate();
+      return cli === void 0 ? { available: false, reason: "\u6CA1\u5B89\u88C5 openbone \u547D\u4EE4", hint: OPENBONE_INSTALL_HINT } : { available: true, cliPath: cli };
+    },
+    /** 校验：CI 用，出错退出码非 0，原因在 message。 */
+    async validate(input) {
+      const missing = locate() === void 0 ? `\u6CA1\u627E\u5230 openbone \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${OPENBONE_INSTALL_HINT}` : void 0;
+      if (missing !== void 0) return { ok: false, message: missing };
+      const bad = checkInput(input);
+      if (bad !== void 0) return { ok: false, message: bad };
+      return await call(["validate", abs(input)], 6e4);
+    },
+    /** 结构摘要：骨骼/槽位/图片/动画/状态机，纯文本。 */
+    async summary(input) {
+      const missing = locate() === void 0 ? `\u6CA1\u627E\u5230 openbone \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${OPENBONE_INSTALL_HINT}` : void 0;
+      if (missing !== void 0) return { ok: false, message: missing };
+      const bad = checkInput(input);
+      if (bad !== void 0) return { ok: false, message: bad };
+      return await call(["summary", abs(input)], 6e4);
+    },
+    /** 渲染单帧到 PNG。 */
+    async render(input) {
+      const bad = checkInput(input.input);
+      if (bad !== void 0) return { ok: false, message: bad };
+      const dir = needDir();
+      const outFile = path21.join(dir, String(input.outName ?? "frame.png").replace(/[\\/:*?"<>|]/g, "_"));
+      const args = ["render", abs(input.input)];
+      if (input.animation !== void 0 && input.animation.trim() !== "") args.push("--animation", input.animation.trim());
+      if (input.time !== void 0 && Number.isFinite(input.time)) args.push("--time", String(input.time));
+      if (input.scale !== void 0 && Number.isFinite(input.scale)) args.push("--scale", String(input.scale));
+      if (input.bones === true) args.push("--bones");
+      if (input.boundingBoxes === true) args.push("--bounding-boxes");
+      args.push("--out", outFile);
+      const result = await call(args, timeoutMs);
+      if (result.ok === true) return { ...result, files: fs15.existsSync(outFile) ? [outFile] : result.files };
+      return result;
+    },
+    /** 导出（15 种格式）。 */
+    async export(input) {
+      const missing = locate() === void 0 ? `\u6CA1\u627E\u5230 openbone \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${OPENBONE_INSTALL_HINT}` : void 0;
+      if (missing !== void 0) return { ok: false, message: missing };
+      const format = String(input.format ?? "").trim().toLowerCase();
+      if (!ALLOWED_FORMATS.has(format)) return { ok: false, message: `\u4E0D\u652F\u6301\u7684\u683C\u5F0F\u300C${format}\u300D\uFF0C\u53EF\u9009\uFF1A${[...ALLOWED_FORMATS].join(" / ")}` };
+      const bad = checkInput(input.input);
+      if (bad !== void 0) return { ok: false, message: bad };
+      const dir = needDir(input.outName);
+      const args = ["export", abs(input.input), "--format", format, "--out", dir];
+      if (input.animation !== void 0 && input.animation.trim() !== "") args.push("--animation", input.animation.trim());
+      if (input.animations !== void 0 && input.animations.trim() !== "") args.push("--animations", input.animations.trim());
+      if (input.engine !== void 0 && input.engine.trim() !== "") args.push("--engine", input.engine.trim());
+      if (input.scale !== void 0 && Number.isFinite(input.scale)) args.push("--scale", String(input.scale));
+      if (input.fps !== void 0 && Number.isFinite(input.fps)) args.push("--fps", String(input.fps));
+      if (input.duration !== void 0 && Number.isFinite(input.duration)) args.push("--duration", String(input.duration));
+      if (input.transparent === true) args.push("--transparent");
+      const result = await call(args, timeoutMs);
+      if (result.ok !== true) return result;
+      const files = collectFiles2(dir);
+      return { ok: true, ...result.message === void 0 ? {} : { message: result.message }, files };
+    },
+    /** 导入 Spine JSON / DragonBones，产出 .obone。 */
+    async importFile(input) {
+      const bad = checkInput(input.input);
+      if (bad !== void 0) return { ok: false, message: bad };
+      const dir = needDir();
+      const base = path21.basename(input.input, path21.extname(input.input));
+      const outFile = path21.join(dir, String(input.outName ?? `${base}.obone`).replace(/[\\/:*?"<>|]/g, "_"));
+      const args = ["import", abs(input.input), "--out", outFile];
+      if (input.atlas !== void 0 && input.atlas.trim() !== "") args.push("--atlas", abs(input.atlas.trim()));
+      if (input.images !== void 0 && input.images.trim() !== "") args.push("--images", abs(input.images.trim()));
+      const result = await call(args, timeoutMs);
+      if (result.ok === true) return { ...result, files: fs15.existsSync(outFile) ? [outFile] : result.files };
+      return result;
+    },
+    /** 自动绑骨：把分散的图片部件装成带骨骼的角色。 */
+    async autorig(input) {
+      const bad = checkInput(input.input);
+      if (bad !== void 0) return { ok: false, message: bad };
+      const dir = needDir();
+      const outFile = path21.join(dir, String(input.outName ?? "rigged.obone").replace(/[\\/:*?"<>|]/g, "_"));
+      const args = ["autorig", abs(input.input), "--out", outFile];
+      if (input.slots !== void 0 && input.slots.trim() !== "") args.push("--slots", input.slots.trim());
+      if (input.noIk === true) args.push("--no-ik");
+      if (input.dryRun === true) args.push("--dry-run");
+      const result = await call(args, timeoutMs);
+      if (result.ok === true && fs15.existsSync(outFile)) return { ...result, files: [outFile] };
+      return result;
+    }
+  };
+}
+function collectFiles2(dir, acc = [], depth = 0) {
+  if (depth > 3) return acc;
+  let rows = [];
+  try {
+    rows = fs15.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return acc;
+  }
+  for (const row of rows) {
+    const full = path21.join(dir, row.name);
+    if (row.isDirectory()) collectFiles2(full, acc, depth + 1);
+    else if (row.isFile()) acc.push(full);
+  }
+  return acc;
+}
+function defaultOpenBoneOutDir(dshHome) {
+  return path21.join(dshHome, "storages", "dsh-remote-dafeiyu", "openbone-output");
+}
+
+// src/xyq/openbone/tools.ts
+var OUT2 = {
+  schema: { type: "string" },
+  render: (_args, value) => [{ type: "text", text: String(value) }]
+};
+function str3(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function num(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : void 0;
+}
+function resultText3(title, result) {
+  if (!result.ok) return `${title}\u5931\u8D25\uFF1A${result.message ?? "\u672A\u77E5\u539F\u56E0"}`;
+  const out = [title + "\u5B8C\u6210"];
+  if (result.text !== void 0 && result.text !== "") out.push(result.text);
+  const files = result.files ?? [];
+  if (files.length > 0) {
+    out.push(`${files.length} \u4E2A\u6587\u4EF6\uFF1A`);
+    for (const file of files) out.push("- " + file);
+  }
+  return out.join("\n");
+}
+function openboneTools(deps = {}) {
+  const channelOf2 = () => {
+    if (deps.channel === void 0) throw new Error("OpenBone \u901A\u9053\u6CA1\u63A5\u4E0A\uFF08\u63D2\u4EF6\u542F\u52A8\u65F6\u6CA1\u6302\u5230 openbone \u670D\u52A1\uFF09");
+    return deps.channel;
+  };
+  const ensureReady = async (channel) => {
+    const state = await channel.probe();
+    if (state.available !== true) throw new Error(`${state.reason ?? "OpenBone \u4E0D\u53EF\u7528"}\u3002\u5B89\u88C5\uFF1A${state.hint ?? "npm i -g @openbone/cli"}`);
+  };
+  const target = {
+    input: { type: "string", description: ".obone \u6587\u4EF6\u8DEF\u5F84\uFF08\u6216\u76EE\u5F55/glob\uFF09\u3002\u7EDD\u5BF9\u8DEF\u5F84\u6700\u7A33\u3002" }
+  };
+  return [
+    {
+      name: "openbone_validate",
+      description: "\u6821\u9A8C .obone \u6587\u4EF6\uFF1A\u68C0\u67E5\u574F\u5F15\u7528\u3001\u683C\u5F0F\u95EE\u9898\u3002\u5931\u8D25\u4F1A\u628A\u5177\u4F53\u95EE\u9898\u5217\u51FA\u6765\uFF0C\u9002\u5408\u5F53\u4F5C\u6539\u5B8C\u540E\u7684\u81EA\u68C0\u3002",
+      parameters: { type: "object", properties: target, required: ["input"] },
+      output: OUT2,
+      timeoutMs: 12e4,
+      async execute(args) {
+        const input = args ?? {};
+        if (str3(input.input) === "") throw new Error("input \u4E0D\u80FD\u4E3A\u7A7A");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText3("\u6821\u9A8C", await channel.validate(str3(input.input)));
+      }
+    },
+    {
+      name: "openbone_summary",
+      description: "\u6253\u5370 .obone \u7684\u7ED3\u6784\u6458\u8981\uFF1A\u9AA8\u9ABC\u6811\u3001\u69FD\u4F4D\u3001\u56FE\u7247\u3001\u52A8\u753B\u5217\u8868\u3001\u72B6\u6001\u673A\uFF08\u542B\u8F93\u5165/\u72B6\u6001/\u8F6C\u79FB\uFF09\u3002\u52A8\u90A3\u4E2A\u6587\u4EF6\u4E4B\u524D\u5148\u8DD1\u5B83\u8BA4\u8DEF\u3002",
+      parameters: { type: "object", properties: target, required: ["input"] },
+      output: OUT2,
+      timeoutMs: 12e4,
+      async execute(args) {
+        const input = args ?? {};
+        if (str3(input.input) === "") throw new Error("input \u4E0D\u80FD\u4E3A\u7A7A");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText3("\u6458\u8981", await channel.summary(str3(input.input)));
+      }
+    },
+    {
+      name: "openbone_render",
+      description: "\u628A\u67D0\u4E00\u6761\u52A8\u753B\u7684\u67D0\u4E00\u65F6\u523B\u6E32\u67D3\u6210 PNG\uFF0C\u8FD4\u56DE\u56FE\u7247\u7EDD\u5BF9\u8DEF\u5F84\u3002\u68C0\u67E5\u59FF\u52BF\u6700\u76F4\u63A5\u7684\u624B\u6BB5\uFF1B\u52A0 bones=true \u4F1A\u628A\u9AA8\u67B6\u753B\u5728\u4E0A\u9762\u3002",
+      parameters: {
+        type: "object",
+        properties: {
+          ...target,
+          animation: { type: "string", description: "\u52A8\u753B\u540D\uFF1B\u4E0D\u7ED9\u5C31\u6E32\u67D3\u9ED8\u8BA4\u59FF\u52BF\u3002" },
+          time: { type: "number", description: "\u53D6\u54EA\u4E00\u523B\uFF08\u79D2\uFF09\uFF0C\u9ED8\u8BA4 0\u3002" },
+          scale: { type: "number", description: "\u7F29\u653E\uFF0C\u9ED8\u8BA4 1\u3002" },
+          bones: { type: "boolean", description: "\u753B\u51FA\u9AA8\u67B6\uFF08\u8C03\u59FF\u52BF\u65F6\u5F88\u6709\u7528\uFF09\u3002" },
+          boundingBoxes: { type: "boolean", description: "\u753B\u51FA\u70B9\u51FB/\u547D\u4E2D\u5224\u5B9A\u6846\u3002" },
+          outName: { type: "string", description: "\u8F93\u51FA\u6587\u4EF6\u540D\uFF0C\u9ED8\u8BA4 frame.png\u3002" }
+        },
+        required: ["input"]
+      },
+      output: OUT2,
+      timeoutMs: 3e5,
+      async execute(args) {
+        const input = args ?? {};
+        if (str3(input.input) === "") throw new Error("input \u4E0D\u80FD\u4E3A\u7A7A");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText3(
+          "\u6E32\u67D3",
+          await channel.render({
+            input: str3(input.input),
+            ...str3(input.animation) === "" ? {} : { animation: str3(input.animation) },
+            ...num(input.time) === void 0 ? {} : { time: num(input.time) },
+            ...num(input.scale) === void 0 ? {} : { scale: num(input.scale) },
+            ...input.bones === true ? { bones: true } : {},
+            ...input.boundingBoxes === true ? { boundingBoxes: true } : {},
+            ...str3(input.outName) === "" ? {} : { outName: str3(input.outName) }
+          })
+        );
+      }
+    },
+    {
+      name: "openbone_export",
+      description: "\u5BFC\u51FA .obone \u5230\u5176\u5B83\u683C\u5F0F\u3002\u5E38\u7528 format\uFF1Aspritesheet\uFF08\u6E38\u620F\u5F15\u64CE\u5E8F\u5217\u5E27\u56FE\u96C6\uFF0C\u914D engine=unity|godot|flutter|generic\uFF09\u3001json\uFF08\u9AA8\u67B6\u6570\u636E\uFF09\u3001web\uFF08\u7F51\u9875\u5355\u6587\u4EF6\uFF09\u3001gif/mp4\uFF08\u9884\u89C8\uFF09\u3001png\uFF08\u9010\u5E27 ZIP\uFF0C\u914D --sequence\uFF09\u3002\u4EA7\u7269\u843D\u76D8\u5E76\u56DE\u7EDD\u5BF9\u8DEF\u5F84\u3002",
+      parameters: {
+        type: "object",
+        properties: {
+          ...target,
+          format: {
+            type: "string",
+            description: "obone | json | obonb | atlas | png | jpeg | apng | gif | psd | avi | mov | mp4 | webm | spritesheet | web"
+          },
+          animation: { type: "string", description: "\u53EA\u5BFC\u8FD9\u4E00\u6761\u52A8\u753B\u3002" },
+          animations: { type: "string", description: "\u591A\u6761\u52A8\u753B\uFF0C\u9017\u53F7\u5206\u9694\uFF08spritesheet/json/obonb \u6709\u6548\uFF09\u3002" },
+          engine: { type: "string", description: "spritesheet \u7528\uFF1Aunity | godot | flutter | generic\u3002" },
+          scale: { type: "number", description: "\u7F29\u653E\u3002" },
+          fps: { type: "number", description: "\u5E27\u7387\u3002" },
+          duration: { type: "number", description: "\u65F6\u957F\uFF08\u79D2\uFF09\u3002" },
+          transparent: { type: "boolean", description: "\u900F\u660E\u5E95\u3002" },
+          outName: { type: "string", description: "\u8F93\u51FA\u5B50\u76EE\u5F55\u540D\uFF0C\u9ED8\u8BA4\u6309\u65F6\u95F4\u6233\u3002" }
+        },
+        required: ["input", "format"]
+      },
+      output: OUT2,
+      timeoutMs: 6e5,
+      async execute(args) {
+        const input = args ?? {};
+        if (str3(input.input) === "") throw new Error("input \u4E0D\u80FD\u4E3A\u7A7A");
+        if (str3(input.format) === "") throw new Error("format \u4E0D\u80FD\u4E3A\u7A7A\uFF08\u5982 spritesheet / json / web / gif\uFF09");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText3(
+          "\u5BFC\u51FA",
+          await channel.export({
+            input: str3(input.input),
+            format: str3(input.format),
+            ...str3(input.animation) === "" ? {} : { animation: str3(input.animation) },
+            ...str3(input.animations) === "" ? {} : { animations: str3(input.animations) },
+            ...str3(input.engine) === "" ? {} : { engine: str3(input.engine) },
+            ...num(input.scale) === void 0 ? {} : { scale: num(input.scale) },
+            ...num(input.fps) === void 0 ? {} : { fps: num(input.fps) },
+            ...num(input.duration) === void 0 ? {} : { duration: num(input.duration) },
+            ...input.transparent === true ? { transparent: true } : {},
+            ...str3(input.outName) === "" ? {} : { outName: str3(input.outName) }
+          })
+        );
+      }
+    },
+    {
+      name: "openbone_import",
+      description: "\u5BFC\u5165 Spine \u9AA8\u67B6 JSON\uFF083.8\u20134.2 layout\uFF09\u6216 DragonBones 5.x\uFF0C\u4EA7\u51FA .obone\u3002\u8FD9\u662F\u300C\u628A\u5DF2\u6709 Spine \u5DE5\u7A0B\u642C\u8FC7\u6765\u300D\u7684\u5165\u53E3\uFF1B\u56FE\u7247\u4F1A\u88AB\u5185\u5D4C\u3002",
+      parameters: {
+        type: "object",
+        properties: {
+          ...target,
+          atlas: { type: "string", description: "Spine \u7684 .atlas \u6587\u4EF6\u8DEF\u5F84\u3002" },
+          images: { type: "string", description: "\u56FE\u7247\u76EE\u5F55\uFF08\u6CA1\u6709 atlas \u65F6\u7528\uFF09\u3002" },
+          outName: { type: "string", description: "\u8F93\u51FA\u6587\u4EF6\u540D\uFF0C\u9ED8\u8BA4\u6CBF\u7528\u6E90\u6587\u4EF6\u540D\u3002" }
+        },
+        required: ["input"]
+      },
+      output: OUT2,
+      timeoutMs: 6e5,
+      async execute(args) {
+        const input = args ?? {};
+        if (str3(input.input) === "") throw new Error("input \u4E0D\u80FD\u4E3A\u7A7A");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText3(
+          "\u5BFC\u5165",
+          await channel.importFile({
+            input: str3(input.input),
+            ...str3(input.atlas) === "" ? {} : { atlas: str3(input.atlas) },
+            ...str3(input.images) === "" ? {} : { images: str3(input.images) },
+            ...str3(input.outName) === "" ? {} : { outName: str3(input.outName) }
+          })
+        );
+      }
+    },
+    {
+      name: "openbone_autorig",
+      description: "\u81EA\u52A8\u7ED1\u9AA8\uFF1A\u628A\u4E00\u5806\u5206\u6563\u7684\u56FE\u7247\u90E8\u4EF6\uFF08\u5934\u3001\u8EAF\u5E72\u3001\u4E0A\u81C2\u3001\u5927\u817F\u2026\uFF09\u88C5\u6210\u5E26\u9AA8\u9ABC\u548C\u817F\u90E8 IK \u7684\u89D2\u8272\u3002dryRun=true \u53EA\u62A5\u4F1A\u5EFA\u54EA\u4E9B\u9AA8\u3001\u4E0D\u5199\u6587\u4EF6\u3002",
+      parameters: {
+        type: "object",
+        properties: {
+          ...target,
+          slots: { type: "string", description: "\u90E8\u4EF6\u69FD\u4F4D\u540D\uFF0C\u9017\u53F7\u5206\u9694\uFF08head,torso,\u2026\uFF09\uFF1B\u4E0D\u7ED9\u6309\u9ED8\u8BA4\u89C4\u5219\u731C\u3002" },
+          noIk: { type: "boolean", description: "\u4E0D\u751F\u6210\u817F\u90E8 IK\u3002" },
+          dryRun: { type: "boolean", description: "\u53EA\u62A5\u544A\u4E0D\u5199\u6587\u4EF6\u3002" },
+          outName: { type: "string", description: "\u8F93\u51FA\u6587\u4EF6\u540D\uFF0C\u9ED8\u8BA4 rigged.obone\u3002" }
+        },
+        required: ["input"]
+      },
+      output: OUT2,
+      timeoutMs: 6e5,
+      async execute(args) {
+        const input = args ?? {};
+        if (str3(input.input) === "") throw new Error("input \u4E0D\u80FD\u4E3A\u7A7A");
+        const channel = channelOf2();
+        await ensureReady(channel);
+        return resultText3(
+          "\u81EA\u52A8\u7ED1\u9AA8",
+          await channel.autorig({
+            input: str3(input.input),
+            ...str3(input.slots) === "" ? {} : { slots: str3(input.slots) },
+            ...input.noIk === true ? { noIk: true } : {},
+            ...input.dryRun === true ? { dryRun: true } : {},
+            ...str3(input.outName) === "" ? {} : { outName: str3(input.outName) }
+          })
+        );
+      }
+    }
+  ];
+}
+
 // src/xyq/start.ts
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
@@ -6285,26 +6798,31 @@ function startXyq(ctx, deps) {
   const probe = {};
   const packageRoot2 = (() => {
     try {
-      return path20.resolve(path20.dirname(fileURLToPath2(import.meta.url)), "..", "..");
+      return path22.resolve(path22.dirname(fileURLToPath2(import.meta.url)), "..", "..");
     } catch {
       return process.cwd();
     }
   })();
-  const skillAssetsRoot = path20.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
+  const skillAssetsRoot = path22.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
   const run = deps.run ?? defaultCliRunner;
   const resolveCli = deps.resolveCli ?? (() => resolveCliPath(run, { log: (message, fields) => deps.log(message, fields) }));
   const configFile = resolveXyqConfigFile(deps.dshHome);
-  const outDir = path20.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
+  const outDir = path22.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
   const jimengChannel = deps.jimengChannel ?? createJimengService({
     run,
     log: deps.log,
-    outDir: deps.jimengOutDir ?? path20.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
+    outDir: deps.jimengOutDir ?? path22.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
     ...deps.jimengLocateDeps === void 0 ? {} : { locateDeps: deps.jimengLocateDeps }
   });
   const tripoChannel = createTripoService({
     run,
     log: deps.log,
     outDir: defaultTripoOutDir(deps.dshHome)
+  });
+  const openboneChannel = createOpenBoneService({
+    run,
+    log: deps.log,
+    outDir: deps.openboneOutDir ?? defaultOpenBoneOutDir(deps.dshHome)
   });
   const canvasCli = createCanvasCli({ run });
   const canvasService = createCanvasService({ cli: canvasCli, log: deps.log });
@@ -6332,7 +6850,7 @@ function startXyq(ctx, deps) {
       return { code: 1, stdout: "", stderr: String(error?.message ?? error) };
     }
   };
-  const routeDeps = { service, outDir, log: deps.log, canvas: canvasService, tripo: tripoChannel };
+  const routeDeps = { service, outDir, log: deps.log, canvas: canvasService, tripo: tripoChannel, openbone: openboneChannel };
   const tryStart = () => {
     if (started || stopped) return;
     started = true;
@@ -6348,10 +6866,12 @@ function startXyq(ctx, deps) {
         [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)],
         // 0.16.0 Tripo 3D：GET=状态/余额，POST=装/登录动作（同一路径按方法分发，不能注册两次）
         [XYQ_TRIPO_ROUTE, xyqTripoRouter(routeDeps, tripoRunCommand)],
-        [XYQ_TRIPO_GENERATE_ROUTE, xyqTripoGenerateHandler(routeDeps)]
+        [XYQ_TRIPO_GENERATE_ROUTE, xyqTripoGenerateHandler(routeDeps)],
+        // 0.17.0 OpenBone 2D 骨骼动画
+        [XYQ_OPENBONE_ROUTE, xyqOpenBoneRouter(routeDeps)]
       ];
-      for (const [path21, handler] of registers) {
-        disposers.push(web.register({ kind: "exact", path: path21, auth: "anonymous", handler }));
+      for (const [path23, handler] of registers) {
+        disposers.push(web.register({ kind: "exact", path: path23, auth: "anonymous", handler }));
       }
       unregister = () => {
         for (const dispose of disposers.splice(0)) dispose();
@@ -6426,7 +6946,8 @@ function startXyq(ctx, deps) {
           ...xyqTools(service, { guideBody: () => readXyqSkillBody(skillAssetsRoot), canvas: canvasService }),
           ...canvasTools(canvasService, { maxCredits: config.canvasMaxCredits }),
           // 0.12.0（2026-12-14）：Tripo 3D 工具组——与生图/生视频并列的第二组工具，产物是网格资产。
-          ...tripoTools({ channel: tripoChannel })
+          ...tripoTools({ channel: tripoChannel }),
+          ...openboneTools({ channel: openboneChannel })
         ];
         for (const tool of definitions) host.register(tool);
         toolsRegistered = true;
