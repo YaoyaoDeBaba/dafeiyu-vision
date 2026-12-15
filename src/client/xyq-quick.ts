@@ -181,7 +181,7 @@ export function mountXyqQuick(): XyqQuickHandle {
   prompt.placeholder = '描述你要生成的内容（用户原话，不要扩写）'
   const channelSelect = doc.createElement('select')
   channelSelect.title = '生成通道（跟设置页「默认通道」同步）'
-  for (const [value, label] of [['xyq', '小云雀'], ['jimeng', '即梦'], ['tripo', 'Tripo 3D']] as const) {
+  for (const [value, label] of [['xyq', '小云雀'], ['jimeng', '即梦'], ['tripo', 'Tripo 3D'], ['openbone', 'OpenBone 2D']] as const) {
     const option = doc.createElement('option')
     option.value = value
     option.textContent = `通道：${label}`
