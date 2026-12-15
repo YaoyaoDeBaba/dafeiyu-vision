@@ -18,6 +18,8 @@ import {
   XYQ_MODELS_ROUTE,
   XYQ_RESULT_ROUTE,
   XYQ_STATUS_ROUTE,
+  XYQ_TRIPO_GENERATE_ROUTE,
+  XYQ_TRIPO_ROUTE,
   xyqConfigHandler,
   xyqDescribeHandler,
   xyqFileHandler,
@@ -25,6 +27,9 @@ import {
   xyqGenerateHandler,
   xyqQueryHandler,
   xyqResultHandler,
+  xyqTripoGenerateHandler,
+  xyqTripoQueryHandler,
+  xyqTripoRouter,
   type XyqRouteDeps,
 } from './routes.js'
 import { xyqTools } from './tools.js'
@@ -149,7 +154,23 @@ export function startXyq(
   /** 等 tools 服务的定时器（stop() 要清掉）。 */
   let toolPoll: NodeJS.Timeout | undefined
 
-  const routeDeps: XyqRouteDeps = { service, outDir, log: deps.log, canvas: canvasService }
+  // 0.16.0：canvas 早就在了但一直没进 routeDeps（/xyq/canvas 路由从来注册不上），这次一并补上。
+  /**
+   * 设置页「装/登录」两条动作要跑真命令（npm i -g / tripo login）。
+   * 复用同一个 `run`（CliRunner）：Windows 下 .cmd 要 shell 解析，runner 里已处理。
+   */
+  const tripoRunCommand = async (
+    args: string[],
+    timeoutMs: number,
+  ): Promise<{ code: number | null; stdout: string; stderr: string }> => {
+    try {
+      const result = await run(args, { timeoutMs, env: { ...process.env } as Record<string, string> })
+      return { code: typeof result?.code === 'number' ? result.code : 0, stdout: String(result?.stdout ?? ''), stderr: String(result?.stderr ?? '') }
+    } catch (error) {
+      return { code: 1, stdout: '', stderr: String((error as Error)?.message ?? error) }
+    }
+  }
+  const routeDeps: XyqRouteDeps = { service, outDir, log: deps.log, canvas: canvasService, tripo: tripoChannel }
   const tryStart = (): void => {
     if (started || stopped) return
     started = true
@@ -163,6 +184,9 @@ export function startXyq(
         [XYQ_GENERATE_ROUTE, xyqGenerateHandler(routeDeps)],
         [XYQ_RESULT_ROUTE, xyqResultHandler(routeDeps)],
         [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)],
+        // 0.16.0 Tripo 3D：GET=状态/余额，POST=装/登录动作（同一路径按方法分发，不能注册两次）
+        [XYQ_TRIPO_ROUTE, xyqTripoRouter(routeDeps, tripoRunCommand)],
+        [XYQ_TRIPO_GENERATE_ROUTE, xyqTripoGenerateHandler(routeDeps)],
       ]
       for (const [path, handler] of registers) {
         disposers.push(web!.register({ kind: 'exact', path, auth: 'anonymous', handler }))

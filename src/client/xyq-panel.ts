@@ -59,6 +59,19 @@ const cardStyle: Record<string, string> = {
 }
 const gridStyle: Record<string, string> = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }
 
+/** GET 一条宿主回环路由；响应不是 JSON 时也折成 { ok:false, error }（面板上要能看见错）。 */
+async function getJson(path: string, timeoutMs = 30_000): Promise<Record<string, unknown>> {
+  const init: RequestInit = { method: 'GET' }
+  if (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) init.signal = AbortSignal.timeout(timeoutMs)
+  const response = await fetch(resolveHostUrl(path), init)
+  const text = await response.text()
+  try {
+    return JSON.parse(text) as Record<string, unknown>
+  } catch {
+    return { ok: false, error: `宿主返回了非 JSON（HTTP ${response.status}）` }
+  }
+}
+
 async function postJson(path: string, body: unknown): Promise<Record<string, unknown>> {
   const response = await fetch(resolveHostUrl(path), {
     method: 'POST',
@@ -90,6 +103,15 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
     const [canvasList, setCanvasList] = useState<Array<{ projectId: string; name: string }>>([])
     const [canvasId, setCanvasId] = useState<string>('')
     const [canvasNodes, setCanvasNodes] = useState<Array<{ nodeId: string; type: string; title: string; status: string }>>([])
+    // Tripo 3D（第三条通道）：CLI 安装/登录/余额 + 登录授权链接
+    const [tripoAvailable, setTripoAvailable] = useState<boolean>(false)
+    const [tripoVersion, setTripoVersion] = useState<string>('')
+    const [tripoExe, setTripoExe] = useState<string>('')
+    const [tripoLogin, setTripoLogin] = useState<string>('')
+    const [tripoLine, setTripoLine] = useState<string>('')
+    const [tripoState, setTripoState] = useState<string>('尚未检测')
+    const [tripoAuth, setTripoAuth] = useState<{ url: string; code: string } | null>(null)
+    const [tripoBusy, setTripoBusy] = useState<boolean>(false)
 
     const load = async (): Promise<void> => {
       setBusy(true)
@@ -175,9 +197,83 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
       }
     }
 
+    /** Tripo：拉 status（安装/登录/余额），任何失败都写回状态行。 */
+    const loadTripo = async (): Promise<void> => {
+      setTripoBusy(true)
+      try {
+        const s = await getJson(`${BASE}/tripo?what=status`)
+        if (s.ok !== true) {
+          setTripoAvailable(false)
+          setTripoState(`Tripo 检测失败：${String(s.message ?? s.error ?? s.code ?? '未知错误')}`)
+          return
+        }
+        setTripoAvailable(s.available === true)
+        setTripoVersion(String(s.version ?? ''))
+        setTripoExe(String(s.exe ?? ''))
+        setTripoLogin(s.loggedIn === true ? '已登录' : '未登录')
+        setTripoLine(String(s.message ?? ''))
+        const version = String(s.version ?? '')
+        const exe = String(s.exe ?? '')
+        setTripoState(
+          s.available === true
+            ? `CLI 已安装${version === '' ? '' : '（' + version + '）'}${exe === '' ? '' : '｜' + exe}｜${s.loggedIn === true ? '已登录' : '未登录'}｜剩余积分：${s.balance === null || s.balance === undefined ? '未知' : String(s.balance)}` +
+              (s.message === undefined || s.message === '' || s.loggedIn === true ? '' : `｜${String(s.message)}`)
+            : `CLI 未安装（见下方安装命令）${s.message === undefined || s.message === '' ? '' : '｜' + String(s.message)}`,
+        )
+      } catch (error) {
+        setTripoState(`Tripo 检测失败：${String((error as Error)?.message ?? error)}`)
+      } finally {
+        setTripoBusy(false)
+      }
+    }
+
+    /** Tripo：查剩余积分。 */
+    const loadTripoBalance = async (): Promise<void> => {
+      setTripoBusy(true)
+      try {
+        const b = await getJson(`${BASE}/tripo?what=balance`)
+        if (b.ok === true) setTripoState(`剩余积分：${b.totalRemain === null || b.totalRemain === undefined ? '未知' : String(b.totalRemain)}${b.message === undefined || b.message === '' ? '' : String(b.message)}`)
+        else setTripoState(`余额查询失败：${String(b.message ?? b.error ?? b.code ?? '未知错误')}`)
+      } catch (error) {
+        setTripoState(`余额查询失败：${String((error as Error)?.message ?? error)}`)
+      } finally {
+        setTripoBusy(false)
+      }
+    }
+
+    /** Tripo：POST install / login；login 回包带 url+code 时亮出来。 */
+    const postTripo = async (action: 'install' | 'login'): Promise<void> => {
+      setTripoBusy(true)
+      try {
+        const r = await postJson(`${BASE}/tripo`, { action })
+        if (r.ok !== true && r.ok !== undefined) {
+          setTripoState(`${action === 'install' ? '安装' : '登录'}失败：${String(r.message ?? r.error ?? r.code ?? '未知错误')}`)
+          return
+        }
+        const url = typeof r.url === 'string' ? r.url : ''
+        const code = typeof r.code === 'string' ? r.code : ''
+        setTripoAuth(url !== '' || code !== '' ? { url, code } : null)
+        if (action === 'install') {
+          setTripoState(String(r.message ?? '安装命令已执行，稍后点「重新检测」'))
+          await loadTripo()
+        } else {
+          setTripoState(
+            url !== '' || code !== ''
+              ? '已拿到授权码：请在浏览器打开上面的链接，输入验证码完成授权，然后点「重新检测」'
+              : String(r.message ?? '登录命令已执行，按终端提示完成授权后点「重新检测」'),
+          )
+        }
+      } catch (error) {
+        setTripoState(`${action === 'install' ? '安装' : '登录'}失败：${String((error as Error)?.message ?? error)}`)
+      } finally {
+        setTripoBusy(false)
+      }
+    }
+
     useEffect?.(() => {
       void load()
       void loadCanvas()
+      void loadTripo()
     }, [])
 
     if (cfg === null) {
@@ -269,6 +365,41 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
               ] }),
             ] }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '改动会立即写盘；自由度与提示语在重启 DSH 后对模型生效。' }),
+          ],
+        }),
+        h('div', {
+          style: cardStyle,
+          children: [
+            h('span', { style: labelStyle, children: 'Tripo 3D（生成 3D 模型）' }),
+            h('span', {
+              style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: '1.6' },
+              children:
+                'Tripo 是第三条通道，做的是 3D 网格资产（GLB/FBX），不是图片视频；工具是 tripo_plan / tripo_text_to_3d / tripo_image_to_3d / tripo_process / tripo_task / tripo_balance。',
+            }),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }, children: [
+              h('button', { type: 'button', style: buttonStyle, disabled: tripoBusy, onClick: () => void loadTripo(), children: '重新检测' }),
+              h('button', { type: 'button', style: buttonStyle, disabled: tripoBusy, onClick: () => void loadTripoBalance(), children: '查余额' }),
+              h('button', { type: 'button', style: buttonStyle, disabled: tripoBusy, onClick: () => void postTripo('login'), children: '去登录' }),
+            ] }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: tripoState }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: `CLI：${tripoAvailable ? '已安装' : '未安装'}${tripoVersion === '' ? '' : '｜version ' + tripoVersion}${tripoExe === '' ? '' : '｜' + tripoExe}` }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: `登录：${tripoLogin === '' ? '未知（点「重新检测」）' : tripoLogin}${tripoLine === '' ? '' : '｜' + tripoLine}` }),
+            ...(tripoAuth === null
+              ? []
+              : [
+                  h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }, children: `授权链接：${tripoAuth.url || '（回包未给 url）'}` }),
+                  h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }, children: `验证码：${tripoAuth.code || '（回包未给 code）'}　在浏览器打开上面的链接，输入验证码完成授权，再点「重新检测」` }),
+                ]),
+            ...(tripoAvailable
+              ? []
+              : [
+                  h('span', { style: labelStyle, children: '没装 CLI：先装再点「重新检测」' }),
+                  h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
+                    h('input', { readOnly: true, value: 'npm i -g tripo-cli', style: { ...fieldStyle, width: '260px', fontFamily: 'monospace' } }),
+                    h('button', { type: 'button', style: buttonStyle, disabled: tripoBusy, onClick: () => void postTripo('install'), children: '自动安装' }),
+                  ] }),
+                ]),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '生成模型按次扣积分，先用 tripo_plan 空跑报价再决定；请求失败会直接显示在上面。' }),
           ],
         }),
         h('div', {

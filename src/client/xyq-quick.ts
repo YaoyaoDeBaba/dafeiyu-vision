@@ -21,6 +21,23 @@ const PRICE_PER_IMAGE: Record<string, number> = {
   '智能图片V2.5 Pro': 6,
 }
 
+/** Tripo 3D 路由（长任务：一次 POST 跑完 3~6 分钟）。 */
+const TRIPO_BASE = '/api/dsh-remote-dafeiyu/xyq/tripo'
+const TRIPO_MODELS: ReadonlyArray<{ value: string; text: string }> = [
+  { value: 'P2', text: 'P2（默认，可编辑低模）' },
+  { value: 'H3.5', text: 'H3.5（高精度）' },
+  { value: 'H3.1', text: 'H3.1' },
+  { value: 'P1', text: 'P1' },
+]
+const TRIPO_FORMATS: ReadonlyArray<{ value: string; text: string }> = [
+  { value: 'glb', text: 'GLB' },
+  { value: 'fbx', text: 'FBX' },
+  { value: 'obj', text: 'OBJ' },
+  { value: 'stl', text: 'STL' },
+]
+
+type Channel = 'xyq' | 'jimeng' | 'tripo'
+
 interface ModelOption {
   type: 'image' | 'video'
   /** 提交/查询用的标识：生图=完整名称；生视频=模型 key。 */
@@ -36,6 +53,30 @@ export interface XyqQuickHandle {
 async function getJson(path: string): Promise<Record<string, unknown>> {
   const response = await fetch(resolveHostUrl(path), { signal: AbortSignal.timeout(30_000) })
   return (await response.json()) as Record<string, unknown>
+}
+
+/** 拼一个「文字 + 下拉」小块（样式和现有 .params 一致），返回 select 供调用方读值。 */
+function makeLabeledSelect(
+  doc: Document,
+  parent: HTMLElement,
+  label: string,
+  values: ReadonlyArray<{ value: string; text: string }>,
+): HTMLSelectElement {
+  const wrapper = doc.createElement('label')
+  wrapper.style.display = 'block'
+  const text = doc.createElement('span')
+  text.className = 'line'
+  text.textContent = label
+  const select = doc.createElement('select')
+  for (const item of values) {
+    const option = doc.createElement('option')
+    option.value = item.value
+    option.textContent = item.text
+    select.appendChild(option)
+  }
+  wrapper.append(text, select)
+  parent.appendChild(wrapper)
+  return select
 }
 
 async function postJson(path: string, body: unknown): Promise<Record<string, unknown>> {
@@ -122,7 +163,7 @@ export function mountXyqQuick(): XyqQuickHandle {
   prompt.placeholder = '描述你要生成的内容（用户原话，不要扩写）'
   const channelSelect = doc.createElement('select')
   channelSelect.title = '生成通道（跟设置页「默认通道」同步）'
-  for (const [value, label] of [['xyq', '小云雀'], ['jimeng', '即梦']] as const) {
+  for (const [value, label] of [['xyq', '小云雀'], ['jimeng', '即梦'], ['tripo', 'Tripo 3D']] as const) {
     const option = doc.createElement('option')
     option.value = value
     option.textContent = `通道：${label}`
@@ -149,7 +190,13 @@ export function mountXyqQuick(): XyqQuickHandle {
   status.className = 'status'
   const result = doc.createElement('div')
   result.className = 'result'
-  panel.append(head, prompt, channelSelect, modelSelect, params, estimate, balance, actions, status, result)
+  // Tripo 3D 专用区块：只有选中 tripo 时才显示，xyq/jimeng 一行不动
+  const tripoBlock = doc.createElement('div')
+  tripoBlock.className = 'params'
+  tripoBlock.style.display = 'none'
+  const tripoModelSelect = makeLabeledSelect(doc, tripoBlock, '3D 模型', TRIPO_MODELS)
+  const tripoFormatSelect = makeLabeledSelect(doc, tripoBlock, '产物格式', TRIPO_FORMATS)
+  panel.append(head, prompt, channelSelect, modelSelect, params, estimate, tripoBlock, balance, actions, status, result)
   doc.body.appendChild(panel)
   makeDraggable(panel, head, 'xyq')
 
@@ -198,12 +245,41 @@ export function mountXyqQuick(): XyqQuickHandle {
     return options.find((entry) => `${entry.type}::${entry.key}` === value)
   }
 
-  const currentChannel = (): 'xyq' | 'jimeng' => (channelSelect.value === 'jimeng' ? 'jimeng' : 'xyq')
-  const channelLabel = (): string => (currentChannel() === 'jimeng' ? '即梦' : '小云雀')
+  const currentChannel = (): Channel => {
+    const value = channelSelect.value
+    if (value === 'jimeng') return 'jimeng'
+    if (value === 'tripo') return 'tripo'
+    return 'xyq'
+  }
+  const channelLabel = (): string => {
+    const channel = currentChannel()
+    if (channel === 'tripo') return 'Tripo 3D'
+    return channel === 'jimeng' ? '即梦' : '小云雀'
+  }
+  /** 切成给生图/生视频的通道名（tripo 不走那些路由）。 */
+  const mediaChannel = (): 'xyq' | 'jimeng' => (currentChannel() === 'jimeng' ? 'jimeng' : 'xyq')
+  /** 显隐：tripo 时藏生图/生视频专用控件，显示 3D 区块。 */
+  const syncChannelUi = (): void => {
+    const is3d = currentChannel() === 'tripo'
+    modelSelect.style.display = is3d ? 'none' : ''
+    params.style.display = is3d ? 'none' : ''
+    estimate.style.display = is3d ? 'none' : ''
+    tripoBlock.style.display = is3d ? '' : 'none'
+    generate.textContent = is3d ? '生成 3D' : '生成'
+  }
 
   const refreshBalance = async (): Promise<void> => {
     try {
-      const answer = await getJson(`${BASE}/balance?channel=${currentChannel()}`)
+      // Tripo 另走一条查积分的路由，不碰小云雀/即梦那条
+      if (currentChannel() === 'tripo') {
+        const answer = await getJson(`${TRIPO_BASE}?what=balance`)
+        balance.textContent =
+          answer.ok === true
+            ? `剩余积分（Tripo 3D）：${String(answer.totalRemain ?? answer.balance ?? '未知')}`
+            : String(answer.message ?? '余额读取失败')
+        return
+      }
+      const answer = await getJson(`${BASE}/balance?channel=${mediaChannel()}`)
       balance.textContent =
         answer.ok === true
           ? `剩余积分（${channelLabel()}）：${String(answer.totalRemain ?? '未知')}`
@@ -217,7 +293,7 @@ export function mountXyqQuick(): XyqQuickHandle {
     setStatus('正在读取模型…')
     try {
       // 按**当前通道**拉模型（两条通道的模型名不通用，0.11.0）
-      const channel = currentChannel()
+      const channel = mediaChannel()
       const [images, videos] = await Promise.all([
         getJson(`${BASE}/models?type=image&channel=${channel}`),
         getJson(`${BASE}/models?type=video&channel=${channel}`),
@@ -245,7 +321,7 @@ export function mountXyqQuick(): XyqQuickHandle {
       if (options.length > 0) await onModelChange()
       else
         setStatus(
-          currentChannel() === 'jimeng'
+          mediaChannel() === 'jimeng'
             ? '即梦没有可用模型：先让 agent 跑 xyq_canvas({action:"status"}) 或 xyq_balance({channel:"jimeng"}) 确认登录态（未登录要先授权），再重试；模型名两条通道不通用。'
             : '小云雀没有可用模型：先确认设置页已填 Access Key（xyq_balance 可复检），模型名两条通道不通用。',
         )
@@ -350,8 +426,48 @@ export function mountXyqQuick(): XyqQuickHandle {
     return element?.value
   }
 
+  /** Tripo 3D：长任务，一次 POST 跑完 3~6 分钟，返回直接带文件。 */
+  const startTripo = async (): Promise<void> => {
+    const text = prompt.value.trim()
+    if (text === '') return setStatus('先写 prompt')
+    busy = true
+    generate.disabled = true
+    clearPoll()
+    result.textContent = ''
+    setStatus('生成中…这步要几分钟，别关页面')
+    try {
+      const answer = await postJson(`${TRIPO_BASE}/generate`, {
+        prompt: text,
+        model: tripoModelSelect.value,
+        format: tripoFormatSelect.value,
+      })
+      if (answer.ok !== true) throw new Error(String(answer.message ?? answer.error ?? '生成失败'))
+      const files = (Array.isArray(answer.files) ? answer.files : []).filter((file): file is string => typeof file === 'string' && file !== '')
+      if (files.length === 0) {
+        const taskId = String(answer.taskId ?? '')
+        setStatus(taskId === '' ? '已提交，但没拿到文件路径' : `已提交，任务：${taskId}（产物还没落盘）`)
+      } else {
+        setStatus(typeof answer.message === 'string' && answer.message !== '' ? answer.message : '已完成')
+        for (const file of files) {
+          const line = doc.createElement('div')
+          line.className = 'line'
+          line.textContent = file
+          line.style.wordBreak = 'break-all'
+          result.appendChild(line)
+        }
+      }
+    } catch (error) {
+      setStatus(`生成失败：${String((error as Error)?.message ?? error)}`)
+    } finally {
+      busy = false
+      generate.disabled = false
+      if (currentChannel() === 'tripo') void refreshBalance()
+    }
+  }
+
   const startGenerate = async (): Promise<void> => {
     if (busy) return
+    if (currentChannel() === 'tripo') return startTripo()
     const option = selected()
     const text = prompt.value.trim()
     if (!option) return setStatus('先选一个模型')
@@ -362,7 +478,7 @@ export function mountXyqQuick(): XyqQuickHandle {
     result.textContent = ''
     setStatus('提交中…')
     try {
-      const payload: Record<string, unknown> = { type: option.type, prompt: text, model: option.key, sessionKey: 'xyq-panel', channel: currentChannel() }
+      const payload: Record<string, unknown> = { type: option.type, prompt: text, model: option.key, sessionKey: 'xyq-panel', channel: mediaChannel() }
       if (option.type === 'image') {
         const selects = params.querySelectorAll('select')
         if (selects[0]) payload.ratio = (selects[0] as HTMLSelectElement).value
@@ -444,6 +560,13 @@ export function mountXyqQuick(): XyqQuickHandle {
     params.textContent = ''
     paramSpec = {}
     updateEstimate()
+    syncChannelUi()
+    if (currentChannel() === 'tripo') {
+      // Tripo 不拉生图/生视频模型，只看积分
+      setStatus('已切到 Tripo 3D')
+      void refreshBalance()
+      return
+    }
     setStatus(`已切到 ${channelLabel()}，正在读取模型…`)
     void loadModels()
     void refreshBalance()
@@ -506,13 +629,14 @@ export function mountXyqQuick(): XyqQuickHandle {
           } catch {
             /* 读不到就按默认 xyq */
           }
+          syncChannelUi()
           await refreshBalance()
           await loadModels()
         })()
         return
       }
       void refreshBalance()
-      if (options.length === 0) void loadModels()
+      if (options.length === 0 && currentChannel() !== 'tripo') void loadModels()
     },
     dispose(): void {
       clearPoll()

@@ -35,6 +35,8 @@ import {
   XYQ_MODELS_ROUTE,
   XYQ_RESULT_ROUTE,
   XYQ_STATUS_ROUTE,
+  XYQ_TRIPO_ROUTE,
+  XYQ_TRIPO_GENERATE_ROUTE,
 } from '../src/xyq/routes.js'
 
 interface RegisteredRoute {
@@ -93,7 +95,7 @@ test('识图：五条设置页路由都声明 auth: anonymous', () => {
   }
 })
 
-test('鲸鱼做梦：八条设置页路由都声明 auth: anonymous', () => {
+test('鲸鱼做梦：十条设置页路由都声明 auth: anonymous', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'dafeiyu-xyq-auth-'))
   const routes: RegisteredRoute[] = []
   const handle = startXyq(
@@ -134,6 +136,9 @@ test('鲸鱼做梦：八条设置页路由都声明 auth: anonymous', () => {
         XYQ_GENERATE_ROUTE,
         XYQ_RESULT_ROUTE,
         XYQ_FILE_ROUTE,
+        // 0.16.0 Tripo 3D：GET 查状态/余额、POST 装/登录、POST 生成长任务
+        XYQ_TRIPO_ROUTE,
+        XYQ_TRIPO_GENERATE_ROUTE,
       ],
       '鲸鱼做梦',
     )

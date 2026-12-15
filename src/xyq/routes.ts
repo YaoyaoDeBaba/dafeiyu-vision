@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { applyCors, preflight, hostIsLoopback, originIsLoopbackOrAbsent } from '../http/guards.js'
 import type { XyqService } from './service.js'
 import type { CanvasService } from './canvas/service.js'
-import { channelParamError, normalizeChannelId, type ChannelId } from './channel.js'
+import { channelParamError, normalizeChannelId, type ChannelId, type GenerationChannel3D } from './channel.js'
 
 /**
  * 路由上的 channel 解析：**没传就用设置里的默认通道**（默认 xyq）。
@@ -33,6 +33,15 @@ export const XYQ_RESULT_ROUTE = '/api/dsh-remote-dafeiyu/xyq/result'
 export const XYQ_FILE_ROUTE = '/api/dsh-remote-dafeiyu/xyq/file'
 /** 即梦画布只读（设置页面板用）：?what=status|canvases|current|nodes */
 export const XYQ_CANVAS_ROUTE = '/api/dsh-remote-dafeiyu/xyq/canvas'
+/**
+ * Tripo 3D 通道（0.16.0，2026-12-15）：
+ *   GET  ?what=status|balance  → 装没装 / 登没登 / 多少积分
+ *   POST {action:'install'|'login'} → 自动装 CLI、发起设备码登录
+ * 设置页卡片与悬浮面板的 3D 页签共用这两条。
+ */
+export const XYQ_TRIPO_ROUTE = '/api/dsh-remote-dafeiyu/xyq/tripo'
+/** 3D 生成（长任务，3~6 分钟）：POST {prompt, model, format, images?} */
+export const XYQ_TRIPO_GENERATE_ROUTE = '/api/dsh-remote-dafeiyu/xyq/tripo/generate'
 
 export interface XyqRouteDeps {
   service: XyqService
@@ -40,6 +49,8 @@ export interface XyqRouteDeps {
   outDir: string
   /** 即梦画布只读服务（0.9.0）；没装画布 CLI 时为 undefined，路由如实回 unavailable。 */
   canvas?: CanvasService
+  /** Tripo 3D 通道（0.16.0）；没挂上时三条 tripo 路由如实回 unavailable。 */
+  tripo?: GenerationChannel3D
   log: (message: string, fields?: Record<string, string | number | boolean | undefined>) => void
 }
 
@@ -356,3 +367,198 @@ export function xyqCanvasHandler(deps: XyqRouteDeps) {
     }
   }
 }
+/* ── Tripo 3D（0.16.0，2026-12-15）────────────────────────────────── */
+
+/**
+ * GET /xyq/tripo?what=status|balance
+ *
+ * status：装没装 CLI、登没登（preflight 探一次登录态）、多少积分——设置页卡片与悬浮面板共用。
+ * balance：只查余额（便宜，不探登录态）。
+ * 没挂 tripo 通道时如实回 unavailable，不假装成功。
+ */
+export function xyqTripoQueryHandler(deps: XyqRouteDeps) {
+  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    applyCors(request, response)
+    if (preflight(request, response)) return
+    const denied = rejected(request)
+    if (denied) {
+      json(response, 403, { ok: false, error: denied })
+      return
+    }
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+    const what = (url.searchParams.get('what') ?? 'status').trim()
+    const tripo = deps.tripo
+    if (tripo === undefined) {
+      json(response, 200, { ok: false, available: false, message: 'Tripo 3D 通道没接上（插件启动时没挂到 tripo 服务）' })
+      return
+    }
+    try {
+      if (what === 'balance') {
+        const result = await tripo.balance()
+        json(response, 200, { ok: result.ok, totalRemain: result.totalRemain ?? null, message: result.message ?? '' })
+        return
+      }
+      if (what === 'status') {
+        const probe = await tripo.probe()
+        const pre = tripo.preflight === undefined ? undefined : await tripo.preflight({ autoInstall: false, autoLogin: false })
+        const loggedIn = pre === undefined ? null : pre.ok === true
+        let remaining: string | null = null
+        if (loggedIn === true) {
+          const bal = await tripo.balance().catch(() => ({ ok: false }) as { ok: boolean; totalRemain?: string })
+          remaining = bal.ok === true ? (bal.totalRemain ?? null) : null
+        }
+        json(response, 200, {
+          ok: true,
+          available: probe.available === true,
+          version: '',
+          exe: probe.available === true ? String((probe as { cliPath?: string }).cliPath ?? '') : '',
+          loggedIn,
+          balance: remaining,
+          message: probe.available === true ? (pre !== undefined && pre.ok !== true ? pre.message : '') : probe.reason,
+        })
+        return
+      }
+      json(response, 400, { ok: false, error: `what 只能是 status / balance，收到的是「${what}」` })
+    } catch (error) {
+      deps.log('Tripo 查询路由失败', { what, message: String((error as Error)?.message ?? error).slice(0, 160) })
+      json(response, 500, { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) })
+    }
+  }
+}
+
+/**
+ * POST /xyq/tripo  {action:'install'|'login'}
+ *
+ * install：跑 npm i -g tripo-cli（会改全局环境，只在用户点按钮时走）。
+ * login：发起设备码登录并把授权网址 + 验证码回给页面，**不阻塞等待**（用户去浏览器点）。
+ * 回应里 url/code 是给人看的两条：打开网址、把验证码填进去。
+ */
+export function xyqTripoActionHandler(deps: XyqRouteDeps & { runCommand?: (args: string[], timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }> }) {
+  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    applyCors(request, response)
+    if (preflight(request, response)) return
+    const denied = rejected(request)
+    if (denied) {
+      json(response, 403, { ok: false, error: denied })
+      return
+    }
+    if ((request.headers['x-drc-pair'] ?? '') !== '1') {
+      json(response, 403, { ok: false, error: '写操作要带 x-drc-pair: 1（本机回环）' })
+      return
+    }
+    try {
+      const body = JSON.parse((await readBody(request)) || '{}') as { action?: unknown }
+      const action = String(body.action ?? '').trim()
+      const run = deps.runCommand
+      if (run === undefined) {
+        json(response, 500, { ok: false, message: '命令执行器没接上，装/登录都跑不了' })
+        return
+      }
+      if (action === 'install') {
+        const result = await run(['npm', 'i', '-g', 'tripo-cli'], 300_000)
+        json(response, 200, {
+          ok: result.code === 0,
+          message: result.code === 0 ? '已安装 tripo-cli' : `安装失败（exit ${result.code}）：${(result.stderr || '').slice(-300)}`,
+        })
+        return
+      }
+      if (action === 'login') {
+        // --no-wait：CLI 立刻打印网址+验证码就退出，用户去浏览器点；点完再调 status 看 loggedIn
+        const result = await run(['tripo', 'login', '--region', 'cn', '--no-wait'], 60_000)
+        const text = `${result.stdout}\n${result.stderr}`
+        const urlMatch = text.match(/https:\/\/\S+cli-auth\S*/)
+        const codeMatch = text.match(/code[=:\s]+([A-Z0-9-]{6,12})/i) ?? text.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/)
+        json(response, 200, {
+          ok: result.code === 0,
+          message: result.code === 0 ? '已发起登录：打开下面的网址、填入验证码并授权' : `发起登录失败（exit ${result.code}）：${text.slice(-300)}`,
+          url: urlMatch === null ? '' : urlMatch[0],
+          code: codeMatch === null ? '' : codeMatch[1],
+        })
+        return
+      }
+      json(response, 400, { ok: false, error: `action 只能是 install / login，收到的是「${action}」` })
+    } catch (error) {
+      deps.log('Tripo 动作路由失败', { message: String((error as Error)?.message ?? error).slice(0, 160) })
+      json(response, 500, { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) })
+    }
+  }
+}
+
+/**
+ * POST /xyq/tripo/generate  {prompt, model?, format?, images?, then?}
+ *
+ * 3D 生成本身是**长任务**（3~6 分钟），这里同步等到完成再回（前端按钮期间禁用）。
+ * 不在这里做轮询：CLI 的 make 自带提交→等待→下载，文档明确要求不要自己再实现轮询。
+ */
+export function xyqTripoGenerateHandler(deps: XyqRouteDeps) {
+  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    applyCors(request, response)
+    if (preflight(request, response)) return
+    const denied = rejected(request)
+    if (denied) {
+      json(response, 403, { ok: false, error: denied })
+      return
+    }
+    if ((request.headers['x-drc-pair'] ?? '') !== '1') {
+      json(response, 403, { ok: false, error: '写操作要带 x-drc-pair: 1（本机回环）' })
+      return
+    }
+    const tripo = deps.tripo
+    if (tripo === undefined) {
+      json(response, 200, { ok: false, message: 'Tripo 3D 通道没接上' })
+      return
+    }
+    try {
+      const body = JSON.parse((await readBody(request)) || '{}') as {
+        prompt?: unknown; model?: unknown; format?: unknown; images?: unknown; then?: unknown
+      }
+      const prompt = String(body.prompt ?? '').trim()
+      const images = Array.isArray(body.images) ? body.images.map((one) => String(one)) : []
+      if (prompt === '') {
+        json(response, 400, { ok: false, message: 'prompt 不能为空' })
+        return
+      }
+      const ready = await tripo.preflight?.({ autoInstall: false, autoLogin: false })
+      if (ready !== undefined && ready.ok !== true) {
+        json(response, 200, { ok: false, message: ready.message })
+        return
+      }
+      const format = String(body.format ?? '').trim()
+      const then = String(body.then ?? '').trim()
+      const result = await tripo.generateModel({
+        prompt,
+        ...(images.length === 0 ? {} : { images }),
+        ...(String(body.model ?? '').trim() === '' ? {} : { model: String(body.model).trim() }),
+        ...(format === '' || format.toUpperCase() === 'GLB' ? {} : { then: `convert:${format.toLowerCase()}` }),
+        ...(then === '' ? {} : { then }),
+      })
+      json(response, 200, {
+        ok: result.ok,
+        message: result.message ?? '',
+        files: result.files ?? [],
+        taskId: result.taskId ?? '',
+      })
+    } catch (error) {
+      deps.log('Tripo 生成路由失败', { message: String((error as Error)?.message ?? error).slice(0, 160) })
+      json(response, 500, { ok: false, message: String((error as Error)?.message ?? error).slice(0, 300) })
+    }
+  }
+}
+
+
+/**
+ * GET / POST 共用一个路径：GET=查询（status/balance），POST=动作（install/login）。
+ * 分开放两条 webServer.register 会被后注册的覆盖，所以必须在一个 handler 里按 method 分流。
+ */
+export function xyqTripoRouter(
+  deps: XyqRouteDeps,
+  runCommand: (args: string[], timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>,
+) {
+  const query = xyqTripoQueryHandler(deps)
+  const action = xyqTripoActionHandler({ ...deps, runCommand })
+  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    if (request.method === 'POST') return action(request, response)
+    return query(request, response)
+  }
+}
+

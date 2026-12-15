@@ -4265,6 +4265,8 @@ var XYQ_DESCRIBE_ROUTE = "/api/dsh-remote-dafeiyu/xyq/describe";
 var XYQ_GENERATE_ROUTE = "/api/dsh-remote-dafeiyu/xyq/generate";
 var XYQ_RESULT_ROUTE = "/api/dsh-remote-dafeiyu/xyq/result";
 var XYQ_FILE_ROUTE = "/api/dsh-remote-dafeiyu/xyq/file";
+var XYQ_TRIPO_ROUTE = "/api/dsh-remote-dafeiyu/xyq/tripo";
+var XYQ_TRIPO_GENERATE_ROUTE = "/api/dsh-remote-dafeiyu/xyq/tripo/generate";
 function json2(response, status, body) {
   const payload = JSON.stringify(body);
   response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) });
@@ -4491,6 +4493,165 @@ function xyqFileHandler(deps) {
     } catch {
       json2(response, 404, { ok: false, error: "\u6587\u4EF6\u4E0D\u5B58\u5728" });
     }
+  };
+}
+function xyqTripoQueryHandler(deps) {
+  return async (request, response) => {
+    applyCors(request, response);
+    if (preflight(request, response)) return;
+    const denied = rejected2(request);
+    if (denied) {
+      json2(response, 403, { ok: false, error: denied });
+      return;
+    }
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const what = (url.searchParams.get("what") ?? "status").trim();
+    const tripo = deps.tripo;
+    if (tripo === void 0) {
+      json2(response, 200, { ok: false, available: false, message: "Tripo 3D \u901A\u9053\u6CA1\u63A5\u4E0A\uFF08\u63D2\u4EF6\u542F\u52A8\u65F6\u6CA1\u6302\u5230 tripo \u670D\u52A1\uFF09" });
+      return;
+    }
+    try {
+      if (what === "balance") {
+        const result = await tripo.balance();
+        json2(response, 200, { ok: result.ok, totalRemain: result.totalRemain ?? null, message: result.message ?? "" });
+        return;
+      }
+      if (what === "status") {
+        const probe = await tripo.probe();
+        const pre = tripo.preflight === void 0 ? void 0 : await tripo.preflight({ autoInstall: false, autoLogin: false });
+        const loggedIn = pre === void 0 ? null : pre.ok === true;
+        let remaining = null;
+        if (loggedIn === true) {
+          const bal = await tripo.balance().catch(() => ({ ok: false }));
+          remaining = bal.ok === true ? bal.totalRemain ?? null : null;
+        }
+        json2(response, 200, {
+          ok: true,
+          available: probe.available === true,
+          version: "",
+          exe: probe.available === true ? String(probe.cliPath ?? "") : "",
+          loggedIn,
+          balance: remaining,
+          message: probe.available === true ? pre !== void 0 && pre.ok !== true ? pre.message : "" : probe.reason
+        });
+        return;
+      }
+      json2(response, 400, { ok: false, error: `what \u53EA\u80FD\u662F status / balance\uFF0C\u6536\u5230\u7684\u662F\u300C${what}\u300D` });
+    } catch (error) {
+      deps.log("Tripo \u67E5\u8BE2\u8DEF\u7531\u5931\u8D25", { what, message: String(error?.message ?? error).slice(0, 160) });
+      json2(response, 500, { ok: false, error: String(error?.message ?? error).slice(0, 200) });
+    }
+  };
+}
+function xyqTripoActionHandler(deps) {
+  return async (request, response) => {
+    applyCors(request, response);
+    if (preflight(request, response)) return;
+    const denied = rejected2(request);
+    if (denied) {
+      json2(response, 403, { ok: false, error: denied });
+      return;
+    }
+    if ((request.headers["x-drc-pair"] ?? "") !== "1") {
+      json2(response, 403, { ok: false, error: "\u5199\u64CD\u4F5C\u8981\u5E26 x-drc-pair: 1\uFF08\u672C\u673A\u56DE\u73AF\uFF09" });
+      return;
+    }
+    try {
+      const body = JSON.parse(await readBody2(request) || "{}");
+      const action = String(body.action ?? "").trim();
+      const run = deps.runCommand;
+      if (run === void 0) {
+        json2(response, 500, { ok: false, message: "\u547D\u4EE4\u6267\u884C\u5668\u6CA1\u63A5\u4E0A\uFF0C\u88C5/\u767B\u5F55\u90FD\u8DD1\u4E0D\u4E86" });
+        return;
+      }
+      if (action === "install") {
+        const result = await run(["npm", "i", "-g", "tripo-cli"], 3e5);
+        json2(response, 200, {
+          ok: result.code === 0,
+          message: result.code === 0 ? "\u5DF2\u5B89\u88C5 tripo-cli" : `\u5B89\u88C5\u5931\u8D25\uFF08exit ${result.code}\uFF09\uFF1A${(result.stderr || "").slice(-300)}`
+        });
+        return;
+      }
+      if (action === "login") {
+        const result = await run(["tripo", "login", "--region", "cn", "--no-wait"], 6e4);
+        const text = `${result.stdout}
+${result.stderr}`;
+        const urlMatch = text.match(/https:\/\/\S+cli-auth\S*/);
+        const codeMatch = text.match(/code[=:\s]+([A-Z0-9-]{6,12})/i) ?? text.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/);
+        json2(response, 200, {
+          ok: result.code === 0,
+          message: result.code === 0 ? "\u5DF2\u53D1\u8D77\u767B\u5F55\uFF1A\u6253\u5F00\u4E0B\u9762\u7684\u7F51\u5740\u3001\u586B\u5165\u9A8C\u8BC1\u7801\u5E76\u6388\u6743" : `\u53D1\u8D77\u767B\u5F55\u5931\u8D25\uFF08exit ${result.code}\uFF09\uFF1A${text.slice(-300)}`,
+          url: urlMatch === null ? "" : urlMatch[0],
+          code: codeMatch === null ? "" : codeMatch[1]
+        });
+        return;
+      }
+      json2(response, 400, { ok: false, error: `action \u53EA\u80FD\u662F install / login\uFF0C\u6536\u5230\u7684\u662F\u300C${action}\u300D` });
+    } catch (error) {
+      deps.log("Tripo \u52A8\u4F5C\u8DEF\u7531\u5931\u8D25", { message: String(error?.message ?? error).slice(0, 160) });
+      json2(response, 500, { ok: false, error: String(error?.message ?? error).slice(0, 200) });
+    }
+  };
+}
+function xyqTripoGenerateHandler(deps) {
+  return async (request, response) => {
+    applyCors(request, response);
+    if (preflight(request, response)) return;
+    const denied = rejected2(request);
+    if (denied) {
+      json2(response, 403, { ok: false, error: denied });
+      return;
+    }
+    if ((request.headers["x-drc-pair"] ?? "") !== "1") {
+      json2(response, 403, { ok: false, error: "\u5199\u64CD\u4F5C\u8981\u5E26 x-drc-pair: 1\uFF08\u672C\u673A\u56DE\u73AF\uFF09" });
+      return;
+    }
+    const tripo = deps.tripo;
+    if (tripo === void 0) {
+      json2(response, 200, { ok: false, message: "Tripo 3D \u901A\u9053\u6CA1\u63A5\u4E0A" });
+      return;
+    }
+    try {
+      const body = JSON.parse(await readBody2(request) || "{}");
+      const prompt = String(body.prompt ?? "").trim();
+      const images = Array.isArray(body.images) ? body.images.map((one) => String(one)) : [];
+      if (prompt === "") {
+        json2(response, 400, { ok: false, message: "prompt \u4E0D\u80FD\u4E3A\u7A7A" });
+        return;
+      }
+      const ready = await tripo.preflight?.({ autoInstall: false, autoLogin: false });
+      if (ready !== void 0 && ready.ok !== true) {
+        json2(response, 200, { ok: false, message: ready.message });
+        return;
+      }
+      const format = String(body.format ?? "").trim();
+      const then = String(body.then ?? "").trim();
+      const result = await tripo.generateModel({
+        prompt,
+        ...images.length === 0 ? {} : { images },
+        ...String(body.model ?? "").trim() === "" ? {} : { model: String(body.model).trim() },
+        ...format === "" || format.toUpperCase() === "GLB" ? {} : { then: `convert:${format.toLowerCase()}` },
+        ...then === "" ? {} : { then }
+      });
+      json2(response, 200, {
+        ok: result.ok,
+        message: result.message ?? "",
+        files: result.files ?? [],
+        taskId: result.taskId ?? ""
+      });
+    } catch (error) {
+      deps.log("Tripo \u751F\u6210\u8DEF\u7531\u5931\u8D25", { message: String(error?.message ?? error).slice(0, 160) });
+      json2(response, 500, { ok: false, message: String(error?.message ?? error).slice(0, 300) });
+    }
+  };
+}
+function xyqTripoRouter(deps, runCommand) {
+  const query = xyqTripoQueryHandler(deps);
+  const action = xyqTripoActionHandler({ ...deps, runCommand });
+  return async (request, response) => {
+    if (request.method === "POST") return action(request, response);
+    return query(request, response);
   };
 }
 
@@ -6151,7 +6312,15 @@ function startXyq(ctx, deps) {
   let stopped = false;
   let toolsRegistered = false;
   let toolPoll;
-  const routeDeps = { service, outDir, log: deps.log, canvas: canvasService };
+  const tripoRunCommand = async (args, timeoutMs) => {
+    try {
+      const result = await run(args, { timeoutMs, env: { ...process.env } });
+      return { code: typeof result?.code === "number" ? result.code : 0, stdout: String(result?.stdout ?? ""), stderr: String(result?.stderr ?? "") };
+    } catch (error) {
+      return { code: 1, stdout: "", stderr: String(error?.message ?? error) };
+    }
+  };
+  const routeDeps = { service, outDir, log: deps.log, canvas: canvasService, tripo: tripoChannel };
   const tryStart = () => {
     if (started || stopped) return;
     started = true;
@@ -6164,7 +6333,10 @@ function startXyq(ctx, deps) {
         [XYQ_DESCRIBE_ROUTE, xyqDescribeHandler(routeDeps)],
         [XYQ_GENERATE_ROUTE, xyqGenerateHandler(routeDeps)],
         [XYQ_RESULT_ROUTE, xyqResultHandler(routeDeps)],
-        [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)]
+        [XYQ_FILE_ROUTE, xyqFileHandler(routeDeps)],
+        // 0.16.0 Tripo 3D：GET=状态/余额，POST=装/登录动作（同一路径按方法分发，不能注册两次）
+        [XYQ_TRIPO_ROUTE, xyqTripoRouter(routeDeps, tripoRunCommand)],
+        [XYQ_TRIPO_GENERATE_ROUTE, xyqTripoGenerateHandler(routeDeps)]
       ];
       for (const [path21, handler] of registers) {
         disposers.push(web.register({ kind: "exact", path: path21, auth: "anonymous", handler }));
