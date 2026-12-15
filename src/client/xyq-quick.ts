@@ -297,11 +297,20 @@ export function mountXyqQuick(): XyqQuickHandle {
     try {
       // Tripo 另走一条查积分的路由，不碰小云雀/即梦那条
       if (currentChannel() === 'tripo') {
-        const answer = await getJson(`${TRIPO_BASE}?what=balance`)
-        balance.textContent =
-          answer.ok === true
-            ? `剩余积分（Tripo 3D）：${String(answer.totalRemain ?? answer.balance ?? '未知')}`
-            : String(answer.message ?? '余额读取失败')
+        // 面板同时要「登录没登录」+「多少积分」：一次 status 就都拿到了
+        // （status 内部会先探登录态，登录了才去查余额；比单查 balance 多一次 CLI，但省一条往返）。
+        const answer = await getJson(`${TRIPO_BASE}?what=status`)
+        if (answer.ok !== true) {
+          balance.textContent = String(answer.message ?? answer.error ?? 'Tripo 状态读取失败')
+          return
+        }
+        // 后端约定：available/probe 拿不到 CLI，loggedIn=null 表示「没探出来」，不是「没登录」
+        const installed = answer.available === true
+        const login = answer.loggedIn === true ? '已登录' : answer.loggedIn === false ? '未登录（点右侧「登录」）' : '登录态未知'
+        const remain = answer.balance === null || answer.balance === undefined || answer.balance === '' ? '未知' : String(answer.balance)
+        balance.textContent = installed
+          ? `Tripo 3D：${login} ｜ 剩余积分 ${remain}`
+          : `Tripo 3D：未安装 CLI（${String(answer.message ?? '先装 tripo-cli')}）`
         return
       }
       const answer = await getJson(`${BASE}/balance?channel=${mediaChannel()}`)

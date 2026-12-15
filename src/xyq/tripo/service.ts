@@ -69,6 +69,9 @@ function pickString(node: unknown, keys: string[], depth = 0): string | undefine
   for (const key of keys) {
     const value = record[key]
     if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    // 2026-12-15 现场：tripo balance 回的 `balance` 是**数字** 360（不是 "360"），
+    // 原来只认 string，于是 ok:true 但 totalRemain=null，界面显示「剩余积分：未知」。
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
   }
   for (const value of Object.values(record)) {
     if (value !== null && typeof value === 'object') {

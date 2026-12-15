@@ -5943,6 +5943,7 @@ function pickString(node, keys, depth = 0) {
   for (const key of keys) {
     const value = record[key];
     if (typeof value === "string" && value.trim() !== "") return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
   }
   for (const value of Object.values(record)) {
     if (value !== null && typeof value === "object") {
