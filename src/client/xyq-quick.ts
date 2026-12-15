@@ -196,6 +196,31 @@ export function mountXyqQuick(): XyqQuickHandle {
   tripoBlock.style.display = 'none'
   const tripoModelSelect = makeLabeledSelect(doc, tripoBlock, '3D 模型', TRIPO_MODELS)
   const tripoFormatSelect = makeLabeledSelect(doc, tripoBlock, '产物格式', TRIPO_FORMATS)
+  /*
+   * 参考图输入（0.16.0 补）：一行一个本地绝对路径。
+   * 0 行 = 文生 3D（用上面的 prompt）；1 行 = image-to-model；2~4 行 = multiview-to-model。
+   * 视角由 CLI 按**文件名**识别（front/back/left/right 或 正面/背面/左/右），认不出就按
+   * front,left,back,right 的位置顺序猜——所以多图时提示语把这条规矩写出来。
+   */
+  const tripoImagesLabel = doc.createElement('label')
+  tripoImagesLabel.className = 'field'
+  tripoImagesLabel.textContent = '参考图（可选，一行一个本地路径；留空=文生 3D）'
+  tripoImagesLabel.style.display = 'block'
+  tripoImagesLabel.style.marginTop = '8px'
+  const tripoImages = doc.createElement('textarea')
+  tripoImages.placeholder = 'C:\\图片\\角色_正面.png\nC:\\图片\\角色_左.png\nC:\\图片\\角色_背面.png\nC:\\图片\\角色_右.png'
+  tripoImages.rows = 4
+  tripoImages.style.width = '100%'
+  tripoImages.style.boxSizing = 'border-box'
+  tripoImages.style.fontFamily = 'inherit'
+  tripoImages.style.fontSize = '12px'
+  tripoImages.style.resize = 'vertical'
+  const tripoImagesHint = doc.createElement('div')
+  tripoImagesHint.className = 'status'
+  tripoImagesHint.textContent = '多图时按文件名认视角（front/背面/左/右…）；认不出就按 正、左、背、右 排序。'
+  tripoBlock.append(tripoImagesLabel, tripoImages, tripoImagesHint)
+  /** 把文本框切成路径数组：去空行、去首尾空白、去引号。 */
+  const readTripoImages = (): string[] => tripoImages.value.split(/\r?\n/).map((one) => one.trim().replace(/^["']|["']$/g, '')).filter((one) => one !== '')
   panel.append(head, prompt, channelSelect, modelSelect, params, estimate, tripoBlock, balance, actions, status, result)
   doc.body.appendChild(panel)
   makeDraggable(panel, head, 'xyq')
@@ -429,17 +454,21 @@ export function mountXyqQuick(): XyqQuickHandle {
   /** Tripo 3D：长任务，一次 POST 跑完 3~6 分钟，返回直接带文件。 */
   const startTripo = async (): Promise<void> => {
     const text = prompt.value.trim()
-    if (text === '') return setStatus('先写 prompt')
+    const images = readTripoImages()
+    // 图生 3D 不吃 prompt：有图就可以空提示词；无图必须有 prompt。
+    if (images.length === 0 && text === '') return setStatus('写 prompt（文生 3D）或填参考图路径（图生 3D）')
+    if (images.length > 4) return setStatus(`多视图最多 4 张，现在填了 ${images.length} 张`)
     busy = true
     generate.disabled = true
     clearPoll()
     result.textContent = ''
-    setStatus('生成中…这步要几分钟，别关页面')
+    setStatus(images.length === 0 ? '生成中（文生 3D）…这步要几分钟，别关页面' : `生成中（图生 3D，${images.length} 张参考图）…这步要几分钟，别关页面`)
     try {
       const answer = await postJson(`${TRIPO_BASE}/generate`, {
         prompt: text,
         model: tripoModelSelect.value,
         format: tripoFormatSelect.value,
+        ...(images.length === 0 ? {} : { images }),
       })
       if (answer.ok !== true) throw new Error(String(answer.message ?? answer.error ?? '生成失败'))
       const files = (Array.isArray(answer.files) ? answer.files : []).filter((file): file is string => typeof file === 'string' && file !== '')

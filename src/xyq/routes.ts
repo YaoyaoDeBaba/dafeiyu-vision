@@ -513,9 +513,17 @@ export function xyqTripoGenerateHandler(deps: XyqRouteDeps) {
         prompt?: unknown; model?: unknown; format?: unknown; images?: unknown; then?: unknown
       }
       const prompt = String(body.prompt ?? '').trim()
-      const images = Array.isArray(body.images) ? body.images.map((one) => String(one)) : []
-      if (prompt === '') {
-        json(response, 400, { ok: false, message: 'prompt 不能为空' })
+      // 0.16.0：图生 3D 允许空提示词（CLI 的 image-to-model / multiview-to-model 都不吃 prompt）。
+      // 1 张=image-to-model，2~4 张=multiview-to-model（视角靠文件名认，见 service.generateModel）。
+      const images = (Array.isArray(body.images) ? body.images : [])
+        .map((one) => String(one).trim())
+        .filter((one) => one !== '')
+      if (prompt === '' && images.length === 0) {
+        json(response, 400, { ok: false, message: '要么给提示词（文生 3D），要么给至少一张参考图（图生 3D）' })
+        return
+      }
+      if (images.length > 4) {
+        json(response, 400, { ok: false, message: `多视图最多 4 张（front/left/back/right），收到 ${images.length} 张` })
         return
       }
       const ready = await tripo.preflight?.({ autoInstall: false, autoLogin: false })

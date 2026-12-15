@@ -4615,9 +4615,13 @@ function xyqTripoGenerateHandler(deps) {
     try {
       const body = JSON.parse(await readBody2(request) || "{}");
       const prompt = String(body.prompt ?? "").trim();
-      const images = Array.isArray(body.images) ? body.images.map((one) => String(one)) : [];
-      if (prompt === "") {
-        json2(response, 400, { ok: false, message: "prompt \u4E0D\u80FD\u4E3A\u7A7A" });
+      const images = (Array.isArray(body.images) ? body.images : []).map((one) => String(one).trim()).filter((one) => one !== "");
+      if (prompt === "" && images.length === 0) {
+        json2(response, 400, { ok: false, message: "\u8981\u4E48\u7ED9\u63D0\u793A\u8BCD\uFF08\u6587\u751F 3D\uFF09\uFF0C\u8981\u4E48\u7ED9\u81F3\u5C11\u4E00\u5F20\u53C2\u8003\u56FE\uFF08\u56FE\u751F 3D\uFF09" });
+        return;
+      }
+      if (images.length > 4) {
+        json2(response, 400, { ok: false, message: `\u591A\u89C6\u56FE\u6700\u591A 4 \u5F20\uFF08front/left/back/right\uFF09\uFF0C\u6536\u5230 ${images.length} \u5F20` });
         return;
       }
       const ready = await tripo.preflight?.({ autoInstall: false, autoLogin: false });
@@ -6017,13 +6021,13 @@ function createTripoService(deps) {
       return { ok: true, notes };
     },
     async generateModel(input) {
-      if (input.prompt.trim() === "") return { ok: false, message: "\u63D0\u793A\u8BCD\u4E0D\u80FD\u4E3A\u7A7A" };
       const dry = input.dryRun === true ? ["--dry-run"] : [];
       const base = commonArgs(input);
-      const image = (input.images ?? []).map((one) => one.trim()).filter((one) => one !== "")[0];
-      if (image !== void 0) {
-        return await call(["make", image, ...dry, ...base], generateTimeoutMs);
+      const images = (input.images ?? []).map((one) => one.trim()).filter((one) => one !== "");
+      if (images.length > 0) {
+        return await call(["make", ...images, ...dry, ...base], generateTimeoutMs);
       }
+      if (input.prompt.trim() === "") return { ok: false, message: "\u63D0\u793A\u8BCD\u4E0D\u80FD\u4E3A\u7A7A\uFF08\u56FE\u751F 3D \u5219\u81F3\u5C11\u8981\u4E00\u5F20\u53C2\u8003\u56FE\uFF09" };
       return await call(["make", input.prompt, ...dry, ...base], generateTimeoutMs);
     },
     async process(input) {

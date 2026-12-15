@@ -112,6 +112,11 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
     const [tripoState, setTripoState] = useState<string>('尚未检测')
     const [tripoAuth, setTripoAuth] = useState<{ url: string; code: string } | null>(null)
     const [tripoBusy, setTripoBusy] = useState<boolean>(false)
+    // 图生 3D 快速入口（0.16.0）：参考图路径一行一个，1 张=image-to-model，2~4 张=multiview-to-model
+    const [tripoImages, setTripoImages] = useState<string>('')
+    const [tripoFormat, setTripoFormat] = useState<string>('glb')
+    const [tripoGenBusy, setTripoGenBusy] = useState<boolean>(false)
+    const [tripoGenState, setTripoGenState] = useState<string>('')
 
     const load = async (): Promise<void> => {
       setBusy(true)
@@ -270,6 +275,38 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
       }
     }
 
+    /**
+     * 设置页的图生 3D 快速入口。
+     * 只做「图 → 模型」，不吃提示词（与 CLI 的 image-to-model / multiview-to-model 一致）。
+     * 长任务（3~6 分钟）：按钮期间禁用并提示别关页面。
+     */
+    const runTripoImages = async (): Promise<void> => {
+      const images = tripoImages
+        .split(/\r?\n/)
+        .map((one) => one.trim().replace(/^["']|["']$/g, ''))
+        .filter((one) => one !== '')
+      if (images.length === 0) {
+        setTripoGenState('先填参考图路径（一行一个）')
+        return
+      }
+      if (images.length > 4) {
+        setTripoGenState(`多视图最多 4 张（front/left/back/right），现在 ${images.length} 张`)
+        return
+      }
+      setTripoGenBusy(true)
+      setTripoGenState(`生成中（${images.length} 张参考图）…这步要几分钟，别关页面`)
+      try {
+        const answer = await postJson(`${BASE}/tripo/generate`, { images, format: tripoFormat, prompt: '' })
+        if (answer.ok !== true) throw new Error(String(answer.message ?? answer.error ?? '生成失败'))
+        const files = (Array.isArray(answer.files) ? answer.files : []).filter((file): file is string => typeof file === 'string' && file !== '')
+        setTripoGenState(files.length === 0 ? `已提交，任务：${String(answer.taskId ?? '未知')}` : `已完成：${files.join('　')}`)
+      } catch (error) {
+        setTripoGenState(`生成失败：${String((error as Error)?.message ?? error)}`)
+      } finally {
+        setTripoGenBusy(false)
+      }
+    }
+
     useEffect?.(() => {
       void load()
       void loadCanvas()
@@ -399,6 +436,32 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
                     h('button', { type: 'button', style: buttonStyle, disabled: tripoBusy, onClick: () => void postTripo('install'), children: '自动安装' }),
                   ] }),
                 ]),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '下面这块是图生 3D 快速入口（文生 3D / 绑骨 / 动画请让 agent 调 tripo_* 工具，或到右下角 🎬 面板）。' }),
+            h('span', { style: labelStyle, children: '图生 3D：参考图路径（一行一个）' }),
+            h('textarea', {
+              value: tripoImages,
+              rows: 4,
+              placeholder: 'C:\\图片\\角色_正面.png\nC:\\图片\\角色_左.png\nC:\\图片\\角色_背面.png\nC:\\图片\\角色_右.png',
+              style: { ...fieldStyle, width: '100%', boxSizing: 'border-box', fontFamily: 'monospace', resize: 'vertical' },
+              onChange: (event: { target?: { value?: string } }) => setTripoImages(String(event?.target?.value ?? '')),
+            }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '1 张 = 单图建模；2~4 张 = 多视图建模（视角按文件名认：front/back/left/right 或 正面/背面/左/右，认不出就按 正、左、背、右 排序）' }),
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }, children: [
+              h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }, children: '产物格式' }),
+              h('select', {
+                value: tripoFormat,
+                style: { ...fieldStyle, width: 'auto' },
+                onChange: (event: { target?: { value?: string } }) => setTripoFormat(String(event?.target?.value ?? 'glb')),
+                children: [
+                  h('option', { value: 'glb', children: 'GLB（默认，引擎首选）' }),
+                  h('option', { value: 'fbx', children: 'FBX（Blender / Max / Unity 常见）' }),
+                  h('option', { value: 'obj', children: 'OBJ' }),
+                  h('option', { value: 'stl', children: 'STL（3D 打印）' }),
+                ],
+              }),
+              h('button', { type: 'button', style: buttonStyle, disabled: tripoGenBusy || !tripoAvailable, onClick: () => void runTripoImages(), children: tripoGenBusy ? '生成中…' : '生成 3D' }),
+            ] }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: tripoGenState }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '生成模型按次扣积分，先用 tripo_plan 空跑报价再决定；请求失败会直接显示在上面。' }),
           ],
         }),

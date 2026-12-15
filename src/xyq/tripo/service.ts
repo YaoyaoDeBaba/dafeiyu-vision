@@ -166,14 +166,17 @@ export function createTripoService(deps: TripoServiceDeps): GenerationChannel3D 
     },
 
     async generateModel(input: Channel3DInput): Promise<Channel3DResult> {
-      if (input.prompt.trim() === '') return { ok: false, message: '提示词不能为空' }
       const dry = input.dryRun === true ? ['--dry-run'] : []
       const base = commonArgs(input)
-      const image = (input.images ?? []).map((one) => one.trim()).filter((one) => one !== '')[0]
-      if (image !== undefined) {
-        // 图生 3D：把图片直接作为 make 的位置参数（CLI 按扩展名判定输入类型）
-        return await call(['make', image, ...dry, ...base], generateTimeoutMs)
+      // 0.16.0：多图 = 多视图建模。CLI 按文件名里的 front/back/left/right 或 正面/背面/左/右 认视角，
+      // 认不出就按 front,left,back,right 的位置顺序猜（官方规定，见 docs commands/generate § Multiview）。
+      const images = (input.images ?? []).map((one) => one.trim()).filter((one) => one !== '')
+      if (images.length > 0) {
+        // 2 张起走 multiview-to-model（front 必须有一张）；单张走 image-to-model。
+        // 两种都把图片当 make 的位置参数，CLI 自己判定端点。
+        return await call(['make', ...images, ...dry, ...base], generateTimeoutMs)
       }
+      if (input.prompt.trim() === '') return { ok: false, message: '提示词不能为空（图生 3D 则至少要一张参考图）' }
       return await call(['make', input.prompt, ...dry, ...base], generateTimeoutMs)
     },
 
