@@ -17,7 +17,7 @@ import {
   type VisionConfigView,
 } from './config.js'
 import { buildRequest, VisionError, type ImageInput } from './protocols.js'
-import { closeAll, generateImageViaWeb, loginSite, recognizeViaWeb, webStatus, type WebSiteId } from './web/index.js'
+import { askViaWeb, closeAll, generateImageViaWeb, loginSite, recognizeViaWeb, webStatus, type WebSiteId } from './web/index.js'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
@@ -256,6 +256,8 @@ export interface VisionService {
   listModels(): Promise<string[]>
   /** 网页版：探登录态（会起/复用无头浏览器）。 */
   webStatus(site: WebSiteId): Promise<Record<string, unknown>>
+  /** 网页版：纯文本问答（2026-12-16，selfloop 顾问段用），原样返回答。 */
+  webAsk(site: WebSiteId, input: { prompt: string; timeoutMs: number }): Promise<{ text: string; elapsedMs: number; truncated: boolean }>
   /** 网页版：开有头窗口等用户登录。 */
   webLogin(site: WebSiteId, waitMs?: number): Promise<{ loggedIn: boolean; waitedMs: number }>
   /** 网页版：白嫖豆包生图（切「图像生成」→ 发提示词 → 下载到本地）。 */
@@ -291,6 +293,8 @@ export function createVisionService(
     recognize: (image) => runRecognition(config, image, { dshHome, log, webRecognize: deps?.webRecognize }),
     listModels: () => listModels(config),
     webStatus: (site) => webStatus(site, { dshHome, headless: config.webHeadless, log }),
+    webAsk: (site, askInput) =>
+      askViaWeb(site, askInput, { dshHome, headless: config.webHeadless, project: config.webProject, log }),
     webLogin: (site, waitMs) => loginSite(site, { dshHome, headless: false, waitMs, log }),
     generateImage: (prompt, count) =>
       generateImageViaWeb(

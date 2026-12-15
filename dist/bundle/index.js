@@ -350,6 +350,7 @@ var VISION_RECOGNIZE_ROUTE = "/api/dsh-remote-dafeiyu/vision/recognize";
 var VISION_MODELS_ROUTE = "/api/dsh-remote-dafeiyu/vision/models";
 var VISION_WEB_STATUS_ROUTE = "/api/dsh-remote-dafeiyu/vision/web/status";
 var VISION_WEB_LOGIN_ROUTE = "/api/dsh-remote-dafeiyu/vision/web/login";
+var VISION_WEB_ASK_ROUTE = "/api/dsh-remote-dafeiyu/vision/web/ask";
 var statusCache = /* @__PURE__ */ new Map();
 var STATUS_TTL_MS = 6e4;
 var MAX_BODY_BYTES = 25 * 1024 * 1024;
@@ -531,6 +532,57 @@ function visionWebStatusHandler(deps) {
     json(response, 200, { ok: true, sites: results });
   };
 }
+function visionWebAskHandler(deps) {
+  return async (request, response) => {
+    const denied = rejected(request);
+    if (denied) {
+      json(response, 403, { ok: false, error: denied });
+      return;
+    }
+    if (request.method !== "POST") {
+      json(response, 405, { ok: false, error: "\u53EA\u652F\u6301 POST" });
+      return;
+    }
+    let body = {};
+    try {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of request) {
+        const buf = chunk;
+        size += buf.length;
+        if (size > 256 * 1024) {
+          json(response, 413, { ok: false, error: "prompt \u592A\u5927\uFF08>256KB\uFF09" });
+          return;
+        }
+        chunks.push(buf);
+      }
+      const text = Buffer.concat(chunks).toString("utf8").trim();
+      if (text !== "") body = JSON.parse(text);
+    } catch {
+      json(response, 400, { ok: false, error: "body \u4E0D\u662F\u5408\u6CD5 JSON" });
+      return;
+    }
+    const prompt = String(body.prompt ?? "").trim();
+    if (prompt === "") {
+      json(response, 400, { ok: false, error: "\u7F3A prompt" });
+      return;
+    }
+    const rawSite = String(body.site ?? "doubao").toLowerCase();
+    const site = parseWebSite(rawSite);
+    if (!site) {
+      json(response, 400, { ok: false, error: "site \u53EA\u80FD\u662F " + WEB_SITES.join(" / ") });
+      return;
+    }
+    const timeoutMs = Number.isFinite(Number(body.timeoutMs)) ? Number(body.timeoutMs) : 18e4;
+    try {
+      const result = await deps.service.webAsk(site, { prompt, timeoutMs });
+      json(response, 200, { ok: true, site, ...result });
+    } catch (error) {
+      const message = String(error?.message ?? error);
+      json(response, 502, { ok: false, site, error: message.slice(0, 600) });
+    }
+  };
+}
 function visionWebLoginHandler(deps) {
   return async (request, response) => {
     const denied = rejected(request);
@@ -577,7 +629,9 @@ function registerVisionRoutes(webServer, deps) {
     { kind: "exact", path: VISION_RECOGNIZE_ROUTE, handler: visionRecognizeHandler(deps) },
     { kind: "exact", path: VISION_MODELS_ROUTE, handler: visionModelsHandler(deps) },
     { kind: "exact", path: VISION_WEB_STATUS_ROUTE, handler: visionWebStatusHandler(deps) },
-    { kind: "exact", path: VISION_WEB_LOGIN_ROUTE, handler: visionWebLoginHandler(deps) }
+    { kind: "exact", path: VISION_WEB_LOGIN_ROUTE, handler: visionWebLoginHandler(deps) },
+    // 2026-12-16：豆包纯文本问答（selfloop 顾问段用）。放在最后，前面各条编号语义不变。
+    { kind: "exact", path: VISION_WEB_ASK_ROUTE, handler: visionWebAskHandler(deps) }
   ];
   const off = [];
   const wrapped = definitions.map((definition) => ({
@@ -1180,11 +1234,14 @@ async function askOnCurrentPage(client, site, options) {
   const startedAt = Date.now();
   const log = options.log ?? (() => void 0);
   await clearEditor(client, site.editorSelector);
-  const opened = await client.evaluate(site.openUpload).catch(() => false);
-  if (!opened) throw new VisionError(`${site.label}\u9875\u9762\u4E0A\u627E\u4E0D\u5230\u4E0A\u4F20\u5165\u53E3\uFF08\u524D\u7AEF\u53EF\u80FD\u6539\u7248\u4E86\uFF09`, 0);
-  const inputReady = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.fileInputSelector)})`, 8e3);
-  if (!inputReady) throw new VisionError(`${site.label}\u70B9\u4E86\u4E0A\u4F20\u4F46\u6CA1\u51FA\u73B0\u6587\u4EF6\u8F93\u5165\u6846\uFF08\u524D\u7AEF\u53EF\u80FD\u6539\u7248\u4E86\uFF09`, 0);
-  const imageFile = writeTempImage(options.base64, options.mime);
+  const textOnly = options.textOnly === true;
+  if (!textOnly) {
+    const opened = await client.evaluate(site.openUpload).catch(() => false);
+    if (!opened) throw new VisionError(`${site.label}\u9875\u9762\u4E0A\u627E\u4E0D\u5230\u4E0A\u4F20\u5165\u53E3\uFF08\u524D\u7AEF\u53EF\u80FD\u6539\u7248\u4E86\uFF09`, 0);
+    const inputReady = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.fileInputSelector)})`, 8e3);
+    if (!inputReady) throw new VisionError(`${site.label}\u70B9\u4E86\u4E0A\u4F20\u4F46\u6CA1\u51FA\u73B0\u6587\u4EF6\u8F93\u5165\u6846\uFF08\u524D\u7AEF\u53EF\u80FD\u6539\u7248\u4E86\uFF09`, 0);
+  }
+  const imageFile = textOnly ? "" : writeTempImage(options.base64, options.mime);
   try {
     const attached = await setFileInput(client, site.fileInputSelector, imageFile).catch(() => false);
     if (!attached) throw new VisionError(`${site.label}\u585E\u56FE\u5931\u8D25\uFF08file input \u62FF\u4E0D\u5230\u53E5\u67C4\uFF09`, 0);
@@ -1460,6 +1517,36 @@ async function ensureBrowser(site, options, headless) {
   runtime.headless = headless;
   runtime.lastUsed = Date.now();
   return client;
+}
+async function askViaWeb(site, input, options) {
+  const runtime = runtimeOf(site);
+  if (runtime.pending >= MAX_QUEUE) {
+    throw new VisionError(`${SITES[site].label}\u8FD8\u5728\u5904\u7406\u4E0A\u4E00\u4E2A\u8BF7\u6C42\uFF08\u7F51\u9875\u7248\u4E00\u6B21\u53EA\u80FD\u8DD1\u4E00\u4E2A\uFF09\uFF0C\u7B49\u5B83\u7B54\u5B8C\u518D\u8BD5`, 429);
+  }
+  runtime.pending += 1;
+  const gap = Math.max(0, (options.minGapMs ?? 5e3) - (Date.now() - runtime.lastUsed));
+  const task = runtime.chain.catch(() => void 0).then(async () => {
+    if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
+    const client = await ensureBrowser(site, options, options.headless !== false);
+    try {
+      return await askSite(client, SITES[site], {
+        textOnly: true,
+        base64: "",
+        mime: "image/png",
+        prompt: input.prompt,
+        timeoutMs: input.timeoutMs,
+        project: options.project,
+        log: options.log
+      });
+    } finally {
+      runtime.lastUsed = Date.now();
+      scheduleIdleClose(site, options);
+    }
+  }).finally(() => {
+    runtime.pending = Math.max(0, runtime.pending - 1);
+  });
+  runtime.chain = task.catch(() => void 0);
+  return task;
 }
 async function recognizeViaWeb(site, input, options) {
   const runtime = runtimeOf(site);
@@ -1772,6 +1859,7 @@ function createVisionService(dshHome, log, deps) {
     recognize: (image) => runRecognition(config, image, { dshHome, log, webRecognize: deps?.webRecognize }),
     listModels: () => listModels(config),
     webStatus: (site) => webStatus(site, { dshHome, headless: config.webHeadless, log }),
+    webAsk: (site, askInput) => askViaWeb(site, askInput, { dshHome, headless: config.webHeadless, project: config.webProject, log }),
     webLogin: (site, waitMs) => loginSite(site, { dshHome, headless: false, waitMs, log }),
     generateImage: (prompt, count) => generateImageViaWeb(
       config.webSite,

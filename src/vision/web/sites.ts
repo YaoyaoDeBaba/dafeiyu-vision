@@ -367,7 +367,9 @@ async function stillBusy(client: CdpClient, selectors: string[]): Promise<boolea
 }
 
 export interface AskOptions {
-  /** 图片 base64（不含 data: 前缀）。 */
+  /** 只问文本，不上传图片（2026-12-16，selfloop 顾问段用）。 */
+  textOnly?: boolean
+  /** 图片 base64（不含 data: 前缀）。textOnly 时可传空串。 */
   base64: string
   mime: string
   prompt: string
@@ -448,13 +450,22 @@ export async function askOnCurrentPage(client: CdpClient, site: WebSiteSpec, opt
   // 清空编辑器时 `execCommand('delete')` 会把刚上传的图一起删掉（2026-11-17 实测）。
   await clearEditor(client, site.editorSelector)
 
-  // ① 上传：点开上传入口 → 等 file input 出现 → 塞文件
-  const opened = await client.evaluate<boolean>(site.openUpload).catch(() => false)
-  if (!opened) throw new VisionError(`${site.label}页面上找不到上传入口（前端可能改版了）`, 0)
-  const inputReady = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.fileInputSelector)})`, 8_000)
-  if (!inputReady) throw new VisionError(`${site.label}点了上传但没出现文件输入框（前端可能改版了）`, 0)
+  /*
+   * ① 上传（仅在**有图**时）。
+   *
+   * 2026-12-16：原来这里无条件上传，于是纯文本提问（selfloop 顾问段）根本走不了——
+   * 没图就 writeTempImage 出个怪文件。加 `options.textOnly` 分支：跳过上传，直接提问。
+   * 只跳上传那一段，后面的提问/抽回答完全共用，不复制逻辑。
+   */
+  const textOnly = options.textOnly === true
+  if (!textOnly) {
+    const opened = await client.evaluate<boolean>(site.openUpload).catch(() => false)
+    if (!opened) throw new VisionError(`${site.label}页面上找不到上传入口（前端可能改版了）`, 0)
+    const inputReady = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.fileInputSelector)})`, 8_000)
+    if (!inputReady) throw new VisionError(`${site.label}点了上传但没出现文件输入框（前端可能改版了）`, 0)
+  }
 
-  const imageFile = writeTempImage(options.base64, options.mime)
+  const imageFile = textOnly ? '' : writeTempImage(options.base64, options.mime)
   try {
     const attached = await setFileInput(client, site.fileInputSelector, imageFile).catch(() => false)
     if (!attached) throw new VisionError(`${site.label}塞图失败（file input 拿不到句柄）`, 0)

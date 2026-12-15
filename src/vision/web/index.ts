@@ -105,6 +105,51 @@ async function ensureBrowser(site: WebSiteId, options: WebOptions, headless: boo
   return client
 }
 
+/**
+ * 网页版**纯文本问答**（2026-12-16）：不塞图，直接问，原样拿回整段回答。
+ *
+ * 给 selfloop 第五段调查（豆包顾问）用。与 `recognizeViaWeb` 共用浏览器与串行队列，
+ * 区别只有一条：`textOnly: true` —— 跳过上传，也**不做任何摘要或结构化提取**，
+ * 因为下游要的是豆包原话（摘要一次就掉一层）。
+ */
+export async function askViaWeb(
+  site: WebSiteId,
+  input: { prompt: string; timeoutMs: number },
+  options: WebOptions,
+): Promise<AskResult> {
+  const runtime = runtimeOf(site)
+  if (runtime.pending >= MAX_QUEUE) {
+    throw new VisionError(`${SITES[site].label}还在处理上一个请求（网页版一次只能跑一个），等它答完再试`, 429)
+  }
+  runtime.pending += 1
+  const gap = Math.max(0, (options.minGapMs ?? 5_000) - (Date.now() - runtime.lastUsed))
+  const task = runtime.chain
+    .catch(() => undefined)
+    .then(async () => {
+      if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap))
+      const client = await ensureBrowser(site, options, options.headless !== false)
+      try {
+        return await askSite(client, SITES[site], {
+          textOnly: true,
+          base64: '',
+          mime: 'image/png',
+          prompt: input.prompt,
+          timeoutMs: input.timeoutMs,
+          project: options.project,
+          log: options.log,
+        })
+      } finally {
+        runtime.lastUsed = Date.now()
+        scheduleIdleClose(site, options)
+      }
+    })
+    .finally(() => {
+      runtime.pending = Math.max(0, runtime.pending - 1)
+    })
+  runtime.chain = task.catch(() => undefined)
+  return task as Promise<AskResult>
+}
+
 /** 网页版识图：塞图 → 提问 → 抽回答。同一个站点的请求串行。 */
 export async function recognizeViaWeb(
   site: WebSiteId,
