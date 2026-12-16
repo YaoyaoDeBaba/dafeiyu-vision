@@ -104,7 +104,11 @@ export const DOUBAO: WebSiteSpec = {
   fileInputSelector: 'input[type=file]',
   projectChip: '项目',
   answerSelectors: [
-    '[data-testid="message_text_content"]',
+    // ⚠️ 第一条必须是**收到的那一侧**（2026-12-16 现场）：
+    // 早先是全局的 '[data-testid="message_text_content"]'，它把**用户自己发的那条**也匹配进去了；
+    // 长提问时豆包渲染慢，readAnswer 从后往前取到的就是自己的提问 ——
+    // selfloop 顾问段因此拿回 27027 字「答案」，逐行核对全是提问原文。
+    '[data-testid="receive_message"] [data-testid="message_text_content"]',
     '[data-testid="receive_message"] [data-testid*="text"]',
     '[data-testid="receive_message"]',
     '.flow-markdown-body',
@@ -344,13 +348,18 @@ export async function readAnswer(
   const list = JSON.stringify(selectors)
   const result = await client
     .evaluate<{ text: string; selector: string }>(`(() => {
-      const skip = ${JSON.stringify(exclude.trim())};
+      // 跳过「用户自己发的那条」要按归一化空白后比（2026-12-16 现场）：
+      // 豆包把用户消息渲染进 DOM 时会规整换行与连续空格，原文严格相等永远不成立，
+      // 于是长提问会把提问原文当成答案返回。归一化后比才抓得住。
+      // 注意：这段在模板字符串里，注释不能出现反引号，正则的 \s 要写成双反斜杠。
+      const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+      const skip = norm(${JSON.stringify(exclude)});
       for (const sel of ${list}) {
         const nodes = Array.from(document.querySelectorAll(sel));
         if (nodes.length === 0) continue;
         for (let i = nodes.length - 1; i >= 0; i -= 1) {
           const text = ((nodes[i].innerText || nodes[i].textContent || '') + '').trim();
-          if (text === '' || text === skip) continue;
+          if (text === '' || (skip !== '' && norm(text) === skip)) continue;
           return { text, selector: sel };
         }
       }

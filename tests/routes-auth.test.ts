@@ -24,6 +24,7 @@ import {
   VISION_RECOGNIZE_ROUTE,
   VISION_WEB_LOGIN_ROUTE,
   VISION_WEB_STATUS_ROUTE,
+  VISION_WEB_ASK_ROUTE,
 } from '../src/vision/routes.js'
 import { startXyq } from '../src/xyq/start.js'
 import {
@@ -73,7 +74,7 @@ function assertAllAnonymous(routes: RegisteredRoute[], expected: string[], where
   }
 }
 
-test('识图：五条设置页路由都声明 auth: anonymous', () => {
+test('识图：六条设置页路由都声明 auth: anonymous', () => {
   const routes: RegisteredRoute[] = []
   const off = registerVisionRoutes(fakeWebServer(routes) as never, {
     service: {} as never,
@@ -88,6 +89,8 @@ test('识图：五条设置页路由都声明 auth: anonymous', () => {
         VISION_MODELS_ROUTE,
         VISION_WEB_STATUS_ROUTE,
         VISION_WEB_LOGIN_ROUTE,
+        // 2026-12-16 补：豆包纯文本问答（selfloop 顾问段在用），加路由时漏登记了
+        VISION_WEB_ASK_ROUTE,
       ],
       '识图',
     )

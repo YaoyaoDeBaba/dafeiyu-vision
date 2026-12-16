@@ -1020,7 +1020,11 @@ var DOUBAO = {
   fileInputSelector: "input[type=file]",
   projectChip: "\u9879\u76EE",
   answerSelectors: [
-    '[data-testid="message_text_content"]',
+    // ⚠️ 第一条必须是**收到的那一侧**（2026-12-16 现场）：
+    // 早先是全局的 '[data-testid="message_text_content"]'，它把**用户自己发的那条**也匹配进去了；
+    // 长提问时豆包渲染慢，readAnswer 从后往前取到的就是自己的提问 ——
+    // selfloop 顾问段因此拿回 27027 字「答案」，逐行核对全是提问原文。
+    '[data-testid="receive_message"] [data-testid="message_text_content"]',
     '[data-testid="receive_message"] [data-testid*="text"]',
     '[data-testid="receive_message"]',
     ".flow-markdown-body"
@@ -1177,13 +1181,18 @@ async function clickExpression(client, expression) {
 async function readAnswer(client, selectors, exclude = "") {
   const list = JSON.stringify(selectors);
   const result = await client.evaluate(`(() => {
-      const skip = ${JSON.stringify(exclude.trim())};
+      // \u8DF3\u8FC7\u300C\u7528\u6237\u81EA\u5DF1\u53D1\u7684\u90A3\u6761\u300D\u8981\u6309\u5F52\u4E00\u5316\u7A7A\u767D\u540E\u6BD4\uFF082026-12-16 \u73B0\u573A\uFF09\uFF1A
+      // \u8C46\u5305\u628A\u7528\u6237\u6D88\u606F\u6E32\u67D3\u8FDB DOM \u65F6\u4F1A\u89C4\u6574\u6362\u884C\u4E0E\u8FDE\u7EED\u7A7A\u683C\uFF0C\u539F\u6587\u4E25\u683C\u76F8\u7B49\u6C38\u8FDC\u4E0D\u6210\u7ACB\uFF0C
+      // \u4E8E\u662F\u957F\u63D0\u95EE\u4F1A\u628A\u63D0\u95EE\u539F\u6587\u5F53\u6210\u7B54\u6848\u8FD4\u56DE\u3002\u5F52\u4E00\u5316\u540E\u6BD4\u624D\u6293\u5F97\u4F4F\u3002
+      // \u6CE8\u610F\uFF1A\u8FD9\u6BB5\u5728\u6A21\u677F\u5B57\u7B26\u4E32\u91CC\uFF0C\u6CE8\u91CA\u4E0D\u80FD\u51FA\u73B0\u53CD\u5F15\u53F7\uFF0C\u6B63\u5219\u7684 s \u8981\u5199\u6210\u53CC\u53CD\u659C\u6760\u3002
+      const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+      const skip = norm(${JSON.stringify(exclude)});
       for (const sel of ${list}) {
         const nodes = Array.from(document.querySelectorAll(sel));
         if (nodes.length === 0) continue;
         for (let i = nodes.length - 1; i >= 0; i -= 1) {
           const text = ((nodes[i].innerText || nodes[i].textContent || '') + '').trim();
-          if (text === '' || text === skip) continue;
+          if (text === '' || (skip !== '' && norm(text) === skip)) continue;
           return { text, selector: sel };
         }
       }
