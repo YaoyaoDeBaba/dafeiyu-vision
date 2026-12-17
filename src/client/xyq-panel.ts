@@ -1,6 +1,13 @@
 /**
  * xyq-panel — 设置页「肥鱼做梦」分栏（React 组件）。
  *
+ * 2026-12-17 按工具分类卡片重排（原来「生成参数与预算」一张卡里混着小云雀/即梦/通用，看着像每种工具交错在一起）：
+ *   ① 通用 · 默认通道与调用自由度（跨工具）
+ *   ② 小云雀 · 生成图片 / 视频（channel=xyq）：Access Key、默认模型/时长、预算
+ *   ③ 即梦 · 画布（channel=jimeng / xyq_canvas）：画布积分上限 + 画布只读列表
+ *   ④ Tripo 3D · 生成 3D 模型：CLI 状态/登录/余额 + 图生 3D 快速入口
+ *   ⑤ OpenBone · 2D 骨骼动画：状态 + .obone 导出入口
+ *
  * 配置：Access Key、默认模型/时长、预算上限、调用自由度；状态：登录是否有效、剩余积分。
  * 密钥只在输入框里出现一次，保存后设置页只显示“…后四位”。
  */
@@ -377,18 +384,60 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
       return Number.isFinite(parsed) ? parsed : fallback
     }
 
+    // 2026-12-17 重排：按工具分类卡片（原来「生成参数与预算」里混着小云雀/即梦/通用，看着像每种工具交错在一起）
+    const cardHint = (text: string): unknown =>
+      h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', lineHeight: '1.6' }, children: text })
+    const toolCard = (key: string, title: string, hint: string, children: unknown[]): unknown =>
+      h('div', {
+        key,
+        style: cardStyle,
+        children: [
+          h('div', {
+            style: { display: 'flex', flexDirection: 'column', gap: '2px' },
+            children: [
+              h('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' }, children: title }),
+              cardHint(hint),
+            ],
+          }),
+          ...children,
+        ],
+      })
+
     return h('div', {
       style: { display: 'flex', flexDirection: 'column', gap: '12px' },
       children: [
         h('p', {
           style: { margin: 0, fontSize: '13px', color: 'var(--dsw-alias-label-secondary)', lineHeight: '1.6' },
           children:
-            '「肥鱼做梦」底下两条生成通道：小云雀（channel=xyq）与即梦（channel=jimeng），共 6 个工具：generate_image / generate_video / xyq_balance / xyq_models / xyq_guide / xyq_canvas（即梦画布）。' +
-            'Access Key 在 小云雀官网 → ⚡CLI/API → API → 管理 Access Key 新建；它有时效，过期后工具会报错并在下面提示。',
+            '「肥鱼做梦」按工具分成卡片：小云雀（生图 / 生视频，channel=xyq）、即梦（画布，channel=jimeng）、Tripo 3D（生成 3D 模型）、OpenBone（2D 骨骼动画）—— 每类一张卡片，设置各归各的。' +
+            'Access Key 只归小云雀通道用：在 小云雀官网 → ⚡CLI/API → API → 管理 Access Key 新建；它有时效，过期后工具会报错并在下面提示。',
         }),
-        h('div', {
-          style: cardStyle,
-          children: [
+        // ① 通用（跨工具）
+        toolCard('general', '通用 · 默认通道与调用自由度', '跨工具共用：默认从哪条通道出图/出片，以及 agent 能自己调用到什么程度。', [
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
+              h('span', { style: labelStyle, children: '默认通道' }),
+              h('select', {
+                value: cfg.defaultChannel === 'jimeng' ? 'jimeng' : 'xyq',
+                style: { ...fieldStyle, width: 'auto' },
+                onChange: (event: { target?: { value?: string } }) => void save({ defaultChannel: String(event?.target?.value ?? 'xyq') }),
+                children: [
+                  h('option', { value: 'xyq', children: '小云雀（xyq，默认）' }),
+                  h('option', { value: 'jimeng', children: '即梦（jimeng）' }),
+                ],
+              }),
+            ] }),
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
+              h('span', { style: labelStyle, children: '调用自由度' }),
+              h('select', { value: cfg.freedom, style: { ...fieldStyle, width: 'auto' }, onChange: (event: { target?: { value?: string } }) => void save({ freedom: String(event?.target?.value ?? 'explicit') }), children: [
+                h('option', { value: 'explicit', children: '仅用户明确要求（默认）' }),
+                h('option', { value: 'budgeted', children: '预算内可自行调用' }),
+                h('option', { value: 'open', children: '放开（只记账）' }),
+              ] }),
+            ] }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '改动会立即写盘；自由度与提示语在重启 DSH 后对模型生效。' }),
+        ]),
+        // ② 小云雀（channel=xyq）：Access Key + 默认模型/时长 + 预算
+        toolCard('xyq', '小云雀 · 生成图片 / 视频（channel=xyq）', '工具：generate_image / generate_video / xyq_balance / xyq_models / xyq_guide。下面的 Access Key、默认值与预算只影响小云雀通道。', [
             h('span', { style: labelStyle, children: `Access Key（${cfg.accessKeySet ? '已设置 ' + cfg.accessKeyHint : '未设置'}）` }),
             h('div', { style: { display: 'flex', gap: '8px' }, children: [
               h('input', { type: 'password', value: key, placeholder: cfg.accessKeySet ? '留空则不改' : '粘贴 Access Key', style: fieldStyle, onChange: (event: { target?: { value?: string } }) => setKey(String(event?.target?.value ?? '')) }),
@@ -397,12 +446,6 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
             ] }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: status }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: balance }),
-          ],
-        }),
-        h('div', {
-          style: cardStyle,
-          children: [
-            h('span', { style: labelStyle, children: '生成参数与预算' }),
             h('div', { style: gridStyle, children: [
               h('div', { children: [
                 h('span', { style: labelStyle, children: '默认视频模型（key）' }),
@@ -431,38 +474,43 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
                 h('input', { type: 'number', min: 4, max: 30, value: String(cfg.budget.maxVideoSeconds), style: fieldStyle, onChange: (event: { target?: { value?: string } }) => setCfg({ ...cfg, budget: { ...cfg.budget, maxVideoSeconds: number(String(event?.target?.value ?? ''), cfg.budget.maxVideoSeconds) } }), onBlur: () => void save({ budget: cfg.budget }) }),
               ] }),
             ] }),
-            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
-              h('span', { style: labelStyle, children: '默认通道' }),
-              h('select', {
-                value: cfg.defaultChannel === 'jimeng' ? 'jimeng' : 'xyq',
-                style: { ...fieldStyle, width: 'auto' },
-                onChange: (event: { target?: { value?: string } }) => void save({ defaultChannel: String(event?.target?.value ?? 'xyq') }),
-                children: [
-                  h('option', { value: 'xyq', children: '小云雀（xyq，默认）' }),
-                  h('option', { value: 'jimeng', children: '即梦（jimeng）' }),
-                ],
-              }),
-            ] }),
+        ]),
+        // ③ 即梦（channel=jimeng）：画布积分上限 + 画布只读列表
+        toolCard('jimeng', '即梦 · 画布（channel=jimeng / xyq_canvas）', '工具：xyq_canvas —— 画布只读查看；建画布/建节点/出图/删除要 agent 侧传 confirm，面板不扣积分。', [
             h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
               h('span', { style: labelStyle, children: '画布积分上限' }),
               h('input', { type: 'number', min: 0, max: 5000, value: String(cfg.canvasMaxCredits ?? 50), style: { ...fieldStyle, width: '120px' }, onChange: (event: { target?: { value?: string } }) => setCfg({ ...cfg, canvasMaxCredits: number(String(event?.target?.value ?? ''), 50) }), onBlur: () => void save({ canvasMaxCredits: cfg.canvasMaxCredits ?? 50 }) }),
               h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '报价超过它，画布写操作直接拒绝' }),
             ] }),
             h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
-              h('span', { style: labelStyle, children: '调用自由度' }),
-              h('select', { value: cfg.freedom, style: { ...fieldStyle, width: 'auto' }, onChange: (event: { target?: { value?: string } }) => void save({ freedom: String(event?.target?.value ?? 'explicit') }), children: [
-                h('option', { value: 'explicit', children: '仅用户明确要求（默认）' }),
-                h('option', { value: 'budgeted', children: '预算内可自行调用' }),
-                h('option', { value: 'open', children: '放开（只记账）' }),
-              ] }),
+              h('select', {
+                value: canvasId,
+                style: { ...fieldStyle, width: 'auto', maxWidth: '320px' },
+                onChange: (event: { target?: { value?: string } }) => void loadCanvas(String(event?.target?.value ?? '')),
+                children: canvasList.length === 0
+                  ? [h('option', { value: '', children: '（这个账号下还没有画布）' })]
+                  : canvasList.map((item) => h('option', { key: item.projectId, value: item.projectId, children: item.name })),
+              }),
+              h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: () => void loadCanvas(), children: '刷新' }),
             ] }),
-            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '改动会立即写盘；自由度与提示语在重启 DSH 后对模型生效。' }),
-          ],
-        }),
-        h('div', {
-          style: cardStyle,
-          children: [
-            h('span', { style: labelStyle, children: 'Tripo 3D（生成 3D 模型）' }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: canvasState }),
+            h('div', {
+              style: { display: 'flex', flexDirection: 'column', gap: '4px' },
+              children:
+                canvasNodes.length === 0
+                  ? [h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '该画布下暂无节点' })]
+                  : canvasNodes.map((node) =>
+                      h('span', {
+                        key: node.nodeId,
+                        style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+                        children: `${node.title || '(无标题)'}｜${node.type}｜${node.status}｜${node.nodeId}`,
+                      }),
+                    ),
+            }),
+            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '建画布/建节点/出图/删除都要 agent 侧传 confirm，面板只读、不扣积分。' }),
+        ]),
+        // ④ Tripo 3D：CLI 状态/登录/余额 + 图生 3D 快速入口
+        toolCard('tripo', 'Tripo 3D · 生成 3D 模型', 'CLI 安装 / 登录 / 余额 + 图生 3D 快速入口；文生 3D / 绑骨 / 动画请让 agent 调 tripo_* 工具。', [
             h('span', {
               style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: '1.6' },
               children:
@@ -518,12 +566,9 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
             ] }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: tripoGenState }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '生成模型按次扣积分，先用 tripo_plan 空跑报价再决定；请求失败会直接显示在上面。' }),
-          ],
-        }),
-        h('div', {
-          style: cardStyle,
-          children: [
-            h('span', { style: labelStyle, children: 'OpenBone（2D 骨骼动画）' }),
+        ]),
+        // ⑤ OpenBone：状态 + .obone 导出入口
+        toolCard('openbone', 'OpenBone · 2D 骨骼动画', 'MIT 免费开源的 2D 骨骼动画工具（Spine 的开源替代）：CLI 状态 + .obone 导出入口。', [
             h('span', {
               style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: '1.6' },
               children:
@@ -587,40 +632,7 @@ export function buildXyqPanel(deps: { createElement: CreateElement; hooks: Hooks
             ] }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }, children: obOut }),
             h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '导入 Spine / 自动绑骨 / 渲染单帧请让 agent 调 openbone_* 工具。' }),
-          ],
-        }),
-        h('div', {
-          style: cardStyle,
-          children: [
-            h('span', { style: labelStyle, children: '即梦画布（只读）' }),
-            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' }, children: [
-              h('select', {
-                value: canvasId,
-                style: { ...fieldStyle, width: 'auto', maxWidth: '320px' },
-                onChange: (event: { target?: { value?: string } }) => void loadCanvas(String(event?.target?.value ?? '')),
-                children: canvasList.length === 0
-                  ? [h('option', { value: '', children: '（这个账号下还没有画布）' })]
-                  : canvasList.map((item) => h('option', { key: item.projectId, value: item.projectId, children: item.name })),
-              }),
-              h('button', { type: 'button', style: buttonStyle, disabled: busy, onClick: () => void loadCanvas(), children: '刷新' }),
-            ] }),
-            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: canvasState }),
-            h('div', {
-              style: { display: 'flex', flexDirection: 'column', gap: '4px' },
-              children:
-                canvasNodes.length === 0
-                  ? [h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '该画布下暂无节点' })]
-                  : canvasNodes.map((node) =>
-                      h('span', {
-                        key: node.nodeId,
-                        style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
-                        children: `${node.title || '(无标题)'}｜${node.type}｜${node.status}｜${node.nodeId}`,
-                      }),
-                    ),
-            }),
-            h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' }, children: '建画布/建节点/出图/删除都要 agent 侧传 confirm，面板只读、不扣积分。' }),
-          ],
-        }),
+        ]),
       ],
     })
   }
