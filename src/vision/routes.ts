@@ -17,22 +17,7 @@ import { VisionError } from './protocols.js'
 export const VISION_CONFIG_ROUTE = '/api/dsh-remote-dafeiyu/vision/config'
 export const VISION_RECOGNIZE_ROUTE = '/api/dsh-remote-dafeiyu/vision/recognize'
 export const VISION_MODELS_ROUTE = '/api/dsh-remote-dafeiyu/vision/models'
-/** 网页版（免 key）：探登录态。 */
-export const VISION_WEB_STATUS_ROUTE = '/api/dsh-remote-dafeiyu/vision/web/status'
-/** 网页版（免 key）：开有头窗口让用户登录。 */
-export const VISION_WEB_LOGIN_ROUTE = '/api/dsh-remote-dafeiyu/vision/web/login'
-/**
- * 豆包纯文本问答（2026-12-16）：给 selfloop 的第五段调查（顾问）用。
- *
- * 为什么需要它：豆包是**唯一一个把外部 AI 答复原样带进施工链**的环节，
- * 而 selfloop 是独立仓库、够不着这边的浏览器驱动。所以这里开一条只问不答图的口子。
- * 与 `recognize` 的区别：不带图、不做结构化提取，要的就是**原文**。
- */
-export const VISION_WEB_ASK_ROUTE = '/api/dsh-remote-dafeiyu/vision/web/ask'
 
-/** 登录态缓存：探一次要起浏览器（几秒），设置页会频繁刷，别每次都真跑。 */
-const statusCache = new Map<string, { at: number; value: Record<string, unknown> }>()
-const STATUS_TTL_MS = 60_000
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024
 
@@ -181,163 +166,6 @@ export function visionModelsHandler(deps: VisionRouteDeps) {
   }
 }
 
-const WEB_SITES = ['doubao', 'gemini'] as const
-type WebSite = (typeof WEB_SITES)[number]
-
-function parseWebSite(value: unknown): WebSite | undefined {
-  return typeof value === 'string' && (WEB_SITES as readonly string[]).includes(value) ? (value as WebSite) : undefined
-}
-
-/**
- * 网页版登录态：`GET /vision/web/status?site=doubao|gemini|both[&fresh=1]`。
- * 探一次要起无头浏览器（3~8 秒），所以结果缓存 60 秒；`fresh=1` 强制重探。
- */
-export function visionWebStatusHandler(deps: VisionRouteDeps) {
-  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    const denied = rejected(request)
-    if (denied) {
-      json(response, 403, { ok: false, error: denied })
-      return
-    }
-    if (request.method !== 'GET' && request.method !== 'POST') {
-      json(response, 405, { ok: false, error: '只支持 GET / POST' })
-      return
-    }
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-    const raw = (url.searchParams.get('site') ?? 'both').toLowerCase()
-    const fresh = url.searchParams.get('fresh') === '1'
-    const sites: WebSite[] = raw === 'both' ? [...WEB_SITES] : (() => {
-      const one = parseWebSite(raw)
-      return one ? [one] : []
-    })()
-    if (sites.length === 0) {
-      json(response, 400, { ok: false, error: `site 只能是 ${WEB_SITES.join(' / ')} / both` })
-      return
-    }
-    const results: Array<Record<string, unknown>> = []
-    for (const site of sites) {
-      const cached = statusCache.get(site)
-      if (!fresh && cached && Date.now() - cached.at < STATUS_TTL_MS) {
-        results.push({ ...cached.value, cached: true })
-        continue
-      }
-      try {
-        const value = (await deps.service.webStatus(site)) as Record<string, unknown>
-        statusCache.set(site, { at: Date.now(), value })
-        results.push({ ...value, cached: false })
-      } catch (error) {
-        results.push({ site, label: site, loggedIn: false, error: String((error as Error)?.message ?? error) })
-      }
-    }
-    json(response, 200, { ok: true, sites: results })
-  }
-}
-
-/**
- * 网页版登录：`POST /vision/web/login {site, waitMs?}`。
- * 会**弹一个有头浏览器窗口**（这是必须的：无头窗口没法登 Google/字节），等用户登完。
- * 默认最多等 150 秒；超时返回 `loggedIn:false` 而不是报错（用户可能只是慢）。
- */
-/**
- * 豆包纯文本问答：`POST /vision/web/ask {prompt, site?, timeoutMs?}` → `{ok, text, elapsedMs, truncated}`。
- *
- * 只问不答图。**原样返回豆包的整段回答**（不做任何摘要/截取，除非调用方自己传 maxChars）。
- */
-export function visionWebAskHandler(deps: VisionRouteDeps) {
-  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    const denied = rejected(request)
-    if (denied) {
-      json(response, 403, { ok: false, error: denied })
-      return
-    }
-    if (request.method !== 'POST') {
-      json(response, 405, { ok: false, error: '只支持 POST' })
-      return
-    }
-    let body: Record<string, unknown> = {}
-    try {
-      const chunks: Buffer[] = []
-      let size = 0
-      for await (const chunk of request) {
-        const buf = chunk as Buffer
-        size += buf.length
-        if (size > 256 * 1024) {
-          json(response, 413, { ok: false, error: 'prompt 太大（>256KB）' })
-          return
-        }
-        chunks.push(buf)
-      }
-      const text = Buffer.concat(chunks).toString('utf8').trim()
-      if (text !== '') body = JSON.parse(text) as Record<string, unknown>
-    } catch {
-      json(response, 400, { ok: false, error: 'body 不是合法 JSON' })
-      return
-    }
-    const prompt = String(body.prompt ?? '').trim()
-    if (prompt === '') {
-      json(response, 400, { ok: false, error: '缺 prompt' })
-      return
-    }
-    const rawSite = String(body.site ?? 'doubao').toLowerCase()
-    const site = parseWebSite(rawSite)
-    if (!site) {
-      json(response, 400, { ok: false, error: 'site 只能是 ' + WEB_SITES.join(' / ') })
-      return
-    }
-    const timeoutMs = Number.isFinite(Number(body.timeoutMs)) ? Number(body.timeoutMs) : 180_000
-    try {
-      const result = await deps.service.webAsk(site, { prompt, timeoutMs })
-      json(response, 200, { ok: true, site, ...result })
-    } catch (error) {
-      const message = String((error as Error)?.message ?? error)
-      json(response, 502, { ok: false, site, error: message.slice(0, 600) })
-    }
-  }
-}
-
-export function visionWebLoginHandler(deps: VisionRouteDeps) {
-  return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    const denied = rejected(request)
-    if (denied) {
-      json(response, 403, { ok: false, error: denied })
-      return
-    }
-    if (request.method !== 'POST') {
-      json(response, 405, { ok: false, error: '只支持 POST' })
-      return
-    }
-    const body = await readBody(request)
-    if (!body.ok) {
-      json(response, body.status, { ok: false, error: body.error })
-      return
-    }
-    let parsed: { site?: unknown; waitMs?: unknown } = {}
-    try {
-      parsed = (body.text === '' ? {} : JSON.parse(body.text)) as typeof parsed
-    } catch {
-      json(response, 400, { ok: false, error: '请求体不是合法 JSON' })
-      return
-    }
-    const site = parseWebSite(parsed.site)
-    if (!site) {
-      json(response, 400, { ok: false, error: `site 必须是 ${WEB_SITES.join(' / ')}` })
-      return
-    }
-    const waitMs = typeof parsed.waitMs === 'number' && Number.isFinite(parsed.waitMs)
-      ? Math.min(Math.max(Math.round(parsed.waitMs), 30_000), 300_000)
-      : 150_000
-    try {
-      deps.log('打开网页版登录窗口', { site, waitMs })
-      const result = await deps.service.webLogin(site, waitMs)
-      statusCache.delete(site)
-      deps.log('网页版登录结果', { site, loggedIn: result.loggedIn })
-      json(response, 200, { ok: true, site, ...result })
-    } catch (error) {
-      json(response, 500, { ok: false, site, error: String((error as Error)?.message ?? error) })
-    }
-  }
-}
-
 /**
  * 注册路由并返回注销函数（与 `registerPillRoutes` 同款：一起挂、一起回滚）。
  *
@@ -361,10 +189,6 @@ export function registerVisionRoutes(
     { kind: 'exact' as const, path: VISION_CONFIG_ROUTE, handler: visionConfigHandler(deps) },
     { kind: 'exact' as const, path: VISION_RECOGNIZE_ROUTE, handler: visionRecognizeHandler(deps) },
     { kind: 'exact' as const, path: VISION_MODELS_ROUTE, handler: visionModelsHandler(deps) },
-    { kind: 'exact' as const, path: VISION_WEB_STATUS_ROUTE, handler: visionWebStatusHandler(deps) },
-    { kind: 'exact' as const, path: VISION_WEB_LOGIN_ROUTE, handler: visionWebLoginHandler(deps) },
-    // 2026-12-16：豆包纯文本问答（selfloop 顾问段用）。放在最后，前面各条编号语义不变。
-    { kind: 'exact' as const, path: VISION_WEB_ASK_ROUTE, handler: visionWebAskHandler(deps) },
   ]
   const off: Array<() => void> = []
   const wrapped = definitions.map((definition) => ({

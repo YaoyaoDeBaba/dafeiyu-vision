@@ -41,16 +41,6 @@ export interface VisionConfigView {
   responsePath: string
   apiKeySet: boolean
   apiKeyHint: string
-  /** 仅网页版协议：识图时要不要弹真窗口（默认无头）。 */
-  webHeadless?: boolean
-  /** 仅网页版协议：在哪个「项目」里发起会话（豆包有项目功能，留空=不指定）。 */
-  webProject?: string
-  /** 「白嫖豆包」：走本机浏览器已登录的网页版，免 key。 */
-  freeDoubao?: boolean
-  /** 网页版站点：豆包 / Gemini。 */
-  webSite?: string
-  /** 识图模式：single（只一路）/ composite（两路都跑、合并）。 */
-  mode?: string
 }
 
 export interface VisionPanelDeps {
@@ -75,17 +65,6 @@ const PROTOCOLS: Array<[string, string]> = [
   ['anthropic', 'Anthropic（/v1/messages）'],
   ['gemini', 'Gemini（generateContent）'],
   ['custom', '自定义模板'],
-]
-
-/** 是不是「走浏览器」那一类（0.1.5 起由「白嫖豆包」开关驱动，不再写在协议里）。 */
-export function isWebProtocolId(protocol: unknown): boolean {
-  return protocol === 'web-doubao' || protocol === 'web-gemini'
-}
-
-/** 识图模式的两个人话标签（下拉与状态卡共用）。 */
-export const MODE_LABELS: Array<[string, string]> = [
-  ['single', '单一（只用一路）'],
-  ['composite', '复合（网页 + API 都跑，合并结果）'],
 ]
 
 /**
@@ -155,11 +134,6 @@ export function buildVisionPanel(deps: VisionPanelDeps): (() => unknown) | undef
           timeoutMs: cfg.timeoutMs,
           requestTemplate: cfg.requestTemplate,
           responsePath: cfg.responsePath,
-          webHeadless: cfg.webHeadless !== false,
-          webProject: cfg.webProject ?? '',
-          freeDoubao: cfg.freeDoubao === true,
-          webSite: cfg.webSite === 'gemini' ? 'gemini' : 'doubao',
-          mode: cfg.mode === 'composite' ? 'composite' : 'single',
         }
         // 空串 = 不改 key（密码框不显示已存的值）
         if (apiKey.trim() !== '') payload.apiKey = apiKey.trim()
@@ -232,95 +206,12 @@ export function buildVisionPanel(deps: VisionPanelDeps): (() => unknown) | undef
           ] }),
         ] }),
         h('p', { style: hintStyle, children: '大肥鱼没有视觉，需要外挂一个视觉模型（OpenAI / Anthropic / Gemini 兼容接口都行）。填好后在聊天页右下角点鲸鱼按钮发图。' }),
-        /* ── 白嫖豆包（免 key）────────────────────────────────────────── */
-        h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
-          children: [
-            h('label', {
-              style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 },
-              children: [
-                h('input', {
-                  type: 'checkbox',
-                  checked: cfg.freeDoubao === true,
-                  style: { accentColor: 'var(--dsw-alias-brand-primary, #247bbf)' },
-                  onChange: (event: Event) => patch({ freeDoubao: (event.target as HTMLInputElement).checked }),
-                }),
-                '白嫖豆包',
-              ],
-            }),
-            h('select', {
-              style: { ...fieldStyle, width: 'auto' },
-              value: cfg.webSite === 'gemini' ? 'gemini' : 'doubao',
-              onChange: (event: Event) => patch({ webSite: (event.target as HTMLSelectElement).value }),
-              children: [
-                h('option', { key: 'doubao', value: 'doubao', children: '网页版豆包' }),
-                h('option', { key: 'gemini', value: 'gemini', children: '网页版 Gemini（实验）' }),
-              ],
-            }),
-            h('span', {
-              style: hintStyle,
-              children: cfg.freeDoubao === true
-                ? '开着：识图走本机浏览器里已登录的网页版，不花 API key（先在下面「网页版（免 key）」里登录一次）。'
-                : '关着：只走外挂模型（要 key）。打开它就不用配 key 了。',
-            }),
-          ],
-        }),
-        /* ── 识图模式：单一 / 复合 ─────────────────────────────────────── */
-        h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' },
-          children: [
-            h('span', { style: { fontSize: '13px', fontWeight: 600 }, children: '识图模式' }),
-            ...MODE_LABELS.map(([value, label]) =>
-              h('label', {
-                key: value,
-                style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' },
-                children: [
-                  h('input', {
-                    type: 'radio',
-                    name: 'dafeiyu-vision-mode',
-                    checked: (cfg.mode === 'composite' ? 'composite' : 'single') === value,
-                    onChange: () => patch({ mode: value }),
-                  }),
-                  label,
-                ],
-              }),
-            ),
-          ],
-        }),
-        cfg.mode === 'composite'
-          ? h('p', { style: hintStyle, children: '复合模式：网页版与外挂模型**并行各跑一遍**，结果按来源合并输出；一路失败不影响另一路（失败原因会附在末尾）。' })
-          : null,
-        cfg.freeDoubao === true && cfg.mode === 'composite'
-          ? h('p', { style: hintStyle, children: '提示：复合模式要两路都可用——网页版要登录过，外挂模型要填好 key（下面那块），缺哪一路就只用另一路。' })
-          : null,
-        cfg.freeDoubao === true
-          ? h('p', { style: hintStyle, children: '网页版模式不用填接口地址和密钥：它拿本机浏览器里已登录的网页版去识图。先去下面「网页版登录」里登一次。' })
-          : null,
         h('div', { style: colsStyle, children: [
           fieldGroup('接口地址（打到 /v1 这一层）', h('input', { style: fieldStyle, value: cfg.apiBase, onChange: (event: Event) => patch({ apiBase: (event.target as HTMLInputElement).value }) })),
           fieldGroup('API Key', h('input', { style: fieldStyle, type: 'password', value: apiKey, placeholder: keyPlaceholder, onChange: (event: Event) => setApiKey((event.target as HTMLInputElement).value) })),
           fieldGroup('模型名', h('input', { style: fieldStyle, value: cfg.model, placeholder: 'gpt-4o-mini / qwen-vl-max / claude-…', onChange: (event: Event) => patch({ model: (event.target as HTMLInputElement).value }) })),
           fieldGroup('协议', h('select', { style: fieldStyle, value: cfg.protocol, onChange: (event: Event) => patch({ protocol: (event.target as HTMLSelectElement).value }), children: PROTOCOLS.map(([value, label]) => h('option', { key: value, value, children: label })) })),
         ] }),
-        cfg.freeDoubao === true
-          ? h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }, children: [
-              h('input', {
-                type: 'checkbox',
-                checked: cfg.webHeadless === false,
-                style: { accentColor: 'var(--dsw-alias-brand-primary, #247bbf)' },
-                onChange: (event: Event) => patch({ webHeadless: !(event.target as HTMLInputElement).checked }),
-              }),
-              '识图时弹出浏览器窗口（默认无头；被风控挡住时才需要勾上）',
-            ] })
-          : null,
-        cfg.freeDoubao === true
-          ? fieldGroup('项目（豆包有项目功能；留空 = 不指定，会话进「最近」）', h('input', {
-              style: fieldStyle,
-              value: cfg.webProject ?? '',
-              placeholder: '例如：甲鱼乙豆（要跟网页里那个项目名一字不差）',
-              onChange: (event: Event) => patch({ webProject: (event.target as HTMLInputElement).value }),
-            }))
-          : null,
         fieldGroup('识图提示词（告诉外挂模型怎么描述图片）', h('textarea', { style: { ...fieldStyle, minHeight: '72px', resize: 'vertical' }, rows: 3, value: cfg.prompt, onChange: (event: Event) => patch({ prompt: (event.target as HTMLTextAreaElement).value }) })),
         h('div', { style: rowStyle, children: [
           button(h, '保存', () => void save(), { kind: 'primary', disabled: busy }),

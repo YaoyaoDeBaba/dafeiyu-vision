@@ -36,9 +36,6 @@ function fakeService(overrides: Partial<VisionService> = {}): VisionService {
     enabled: () => true,
     recognize: async () => '图里有一个红色圆形（桩）',
     listModels: async () => [],
-    webStatus: async (site) => ({ site, label: site === 'doubao' ? '豆包' : 'Gemini', loggedIn: true }),
-    webLogin: async () => ({ loggedIn: true, waitedMs: 1_000 }),
-    dispose: async () => undefined,
     describe: () => ({}),
     ...overrides,
   } as VisionService
@@ -46,7 +43,7 @@ function fakeService(overrides: Partial<VisionService> = {}): VisionService {
 
 // ── 工具形状（插件契约 §2：六个键一个不少）──────────────────────────────
 
-test('工具：四个都在，且六个键齐全、output.schema 是 string', () => {
+test('工具：都在，且六个键齐全、output.schema 是 string', () => {
   const tools = buildVisionTools(fakeService(), { guideBody: () => '# 指南' })
   assert.deepEqual(tools.map((tool) => String(tool.name)).sort(), [...VISION_TOOL_NAMES].sort())
   for (const tool of tools) {
@@ -89,30 +86,6 @@ test('工具：recognize_image 缺路径报人话；多传的参数要显形', a
   }
 })
 
-test('工具：vision_web_status 只认 doubao/gemini/both，其余明确报错', async () => {
-  const tools = buildVisionTools(fakeService(), { guideBody: () => 'x' })
-  const status = tools.find((tool) => tool.name === 'vision_web_status') as {
-    execute: (args: Record<string, unknown>) => Promise<string>
-  }
-  await assert.rejects(() => status.execute({ site: 'baidu' }), /site 只能是 doubao \/ gemini \/ both/)
-  const text = await status.execute({})
-  assert.match(text, /豆包：已登录/)
-  assert.match(text, /Gemini：已登录/)
-})
-
-test('工具：vision_web_login 只认两个站点，并把"没登上"说清楚', async () => {
-  const notYet = buildVisionTools(fakeService({ webLogin: async () => ({ loggedIn: false, waitedMs: 150_000 }) }), {
-    guideBody: () => 'x',
-  })
-  const login = notYet.find((tool) => tool.name === 'vision_web_login') as {
-    execute: (args: Record<string, unknown>) => Promise<string>
-  }
-  await assert.rejects(() => login.execute({ site: 'baidu' }), /site 只能是 doubao \/ gemini/)
-  const text = await login.execute({ site: 'doubao' })
-  assert.match(text, /还没登上/)
-  assert.match(text, /150 秒/)
-})
-
 // ── skill：单一真源 + 安装幂等 ──────────────────────────────────────────
 
 test('skill：包内 SKILL.md 存在、有 frontmatter、名字对得上', () => {
@@ -123,7 +96,6 @@ test('skill：包内 SKILL.md 存在、有 frontmatter、名字对得上', () =>
   // 正文里必须点名那几个工具（否则指南与实现漂了）
   const body = stripFrontmatter(raw)
   for (const name of VISION_TOOL_NAMES) assert.ok(body.includes(name), `SKILL.md 正文没提到 ${name}`)
-  assert.ok(existsSync(path.join(SKILL_ASSETS, 'references', 'web-mode.md')))
 })
 
 test('skill：读正文会去掉 frontmatter；读不到就退回内置短版', () => {

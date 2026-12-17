@@ -66,8 +66,7 @@ function engineLabel(service: VisionService): string {
     const model = typeof config.model === 'string' ? config.model : ''
     const protocol = typeof config.protocol === 'string' ? config.protocol : ''
     const apiBase = typeof config.apiBase === 'string' ? config.apiBase : ''
-    const webSite = typeof config.webSite === 'string' ? config.webSite : ''
-    return `${protocol}|${model}|${apiBase}|web:${webSite}`
+    return `${protocol}|${model}|${apiBase}`
   } catch {
     return 'unknown'
   }

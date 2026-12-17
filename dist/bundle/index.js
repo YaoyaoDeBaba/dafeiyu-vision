@@ -1,5 +1,5 @@
 // src/vision/start.ts
-import path8 from "node:path";
+import path5 from "node:path";
 import { readFileSync as readFileSync2 } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -61,12 +61,6 @@ function preflight(request, response) {
 }
 
 // src/vision/config.ts
-function isWebProtocol(protocol) {
-  return protocol === "web-doubao" || protocol === "web-gemini";
-}
-function webSiteOf(protocol) {
-  return protocol === "web-doubao" ? "doubao" : "gemini";
-}
 var DEFAULT_VISION_PROMPT = "\u4F60\u662F\u4E00\u540D\u4E13\u4E1A\u7684\u56FE\u50CF\u8BC6\u522B\u52A9\u624B\u3002\u8BF7\u4ED4\u7EC6\u89C2\u5BDF\u7528\u6237\u63D0\u4F9B\u7684\u56FE\u7247\uFF0C\u7528\u4E2D\u6587\u7ED9\u51FA\u8BE6\u7EC6\u3001\u7ED3\u6784\u5316\u7684\u63CF\u8FF0\uFF1A\u2460 \u6574\u4F53\u662F\u4EC0\u4E48\uFF08\u622A\u56FE/\u7167\u7247/\u56FE\u8868/UI \u754C\u9762\u7B49\uFF09\uFF1B\u2461 \u5173\u952E\u5185\u5BB9\u4E0E\u5E03\u5C40\uFF1B\u2462 \u56FE\u4E2D\u6240\u6709\u53EF\u89C1\u6587\u5B57\u9010\u5B57\u8F6C\u5F55\uFF08\u4EE3\u7801\u3001\u62A5\u9519\u3001\u6309\u94AE\u6587\u6848\u90FD\u4E0D\u8981\u6F0F\uFF09\uFF1B\u2463 \u5982\u679C\u8FD9\u662F\u5C4F\u5E55\u622A\u56FE\uFF0C\u91CD\u70B9\u63CF\u8FF0\u754C\u9762\u4E0A\u7684\u62A5\u9519\u3001\u5F39\u7A97\u3001\u6309\u94AE\u72B6\u6001\u3002";
 var DEFAULT_VISION_CONFIG = {
   enabled: false,
@@ -77,12 +71,7 @@ var DEFAULT_VISION_CONFIG = {
   prompt: DEFAULT_VISION_PROMPT,
   timeoutMs: 6e4,
   requestTemplate: "",
-  responsePath: "",
-  webHeadless: true,
-  webProject: "",
-  freeDoubao: false,
-  webSite: "doubao",
-  mode: "single"
+  responsePath: ""
 };
 function redactKey(key) {
   const value = String(key ?? "");
@@ -100,11 +89,6 @@ function toView(config) {
     timeoutMs: config.timeoutMs,
     requestTemplate: config.requestTemplate,
     responsePath: config.responsePath,
-    webHeadless: config.webHeadless,
-    webProject: config.webProject,
-    freeDoubao: config.freeDoubao,
-    webSite: config.webSite,
-    mode: config.mode,
     apiKeySet: config.apiKey !== "",
     apiKeyHint: redactKey(config.apiKey)
   };
@@ -115,9 +99,7 @@ var PROTOCOLS = [
   "openai-responses",
   "anthropic",
   "gemini",
-  "custom",
-  "web-doubao",
-  "web-gemini"
+  "custom"
 ];
 function cleanString(value, fallback, max) {
   if (typeof value !== "string") return fallback;
@@ -126,14 +108,7 @@ function cleanString(value, fallback, max) {
 }
 function normalizeVisionConfig(input, base = DEFAULT_VISION_CONFIG) {
   const raw = input && typeof input === "object" ? input : {};
-  let protocol = typeof raw.protocol === "string" && PROTOCOLS.includes(raw.protocol) ? raw.protocol : base.protocol;
-  let freeDoubao = typeof raw.freeDoubao === "boolean" ? raw.freeDoubao : base.freeDoubao;
-  let webSite = raw.webSite === "gemini" || raw.webSite === "doubao" ? raw.webSite : base.webSite;
-  if (isWebProtocol(protocol)) {
-    freeDoubao = true;
-    webSite = webSiteOf(protocol);
-    protocol = "auto";
-  }
+  const protocol = typeof raw.protocol === "string" && PROTOCOLS.includes(raw.protocol) ? raw.protocol : base.protocol;
   const timeout = typeof raw.timeoutMs === "number" && Number.isFinite(raw.timeoutMs) ? Math.min(Math.max(Math.round(raw.timeoutMs), 5e3), 3e5) : base.timeoutMs;
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : base.enabled,
@@ -144,17 +119,8 @@ function normalizeVisionConfig(input, base = DEFAULT_VISION_CONFIG) {
     prompt: cleanString(raw.prompt, base.prompt, 4e3) || base.prompt,
     timeoutMs: timeout,
     requestTemplate: cleanString(raw.requestTemplate, base.requestTemplate, 8e3),
-    responsePath: cleanString(raw.responsePath, base.responsePath, 200),
-    webHeadless: typeof raw.webHeadless === "boolean" ? raw.webHeadless : base.webHeadless,
-    webProject: cleanString(raw.webProject, base.webProject, 100),
-    freeDoubao,
-    webSite,
-    mode: raw.mode === "composite" ? "composite" : raw.mode === "single" ? "single" : base.mode
+    responsePath: cleanString(raw.responsePath, base.responsePath, 200)
   };
-}
-function planRecognition(config) {
-  if (!config.freeDoubao) return { webSite: null, api: true };
-  return { webSite: config.webSite, api: config.mode === "composite" };
 }
 function detectProtocol(apiBase) {
   const lower = String(apiBase ?? "").toLowerCase();
@@ -183,16 +149,16 @@ function promptOf(config, image) {
   const custom = typeof image.prompt === "string" ? image.prompt.trim() : "";
   return custom !== "" ? custom : config.prompt;
 }
-function deepGet(value, path23) {
+function deepGet(value, path20) {
   let cursor = value;
-  for (const key of path23) {
+  for (const key of path20) {
     if (cursor === null || typeof cursor !== "object") return void 0;
     cursor = cursor[key];
   }
   return cursor;
 }
-function splitPath(path23) {
-  return String(path23 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
+function splitPath(path20) {
+  return String(path20 ?? "").split(".").map((segment) => segment.trim()).filter((segment) => segment !== "");
 }
 function textFrom(value) {
   if (typeof value === "string") return value.trim();
@@ -348,11 +314,6 @@ function buildRequest(config, image) {
 var VISION_CONFIG_ROUTE = "/api/dsh-remote-dafeiyu/vision/config";
 var VISION_RECOGNIZE_ROUTE = "/api/dsh-remote-dafeiyu/vision/recognize";
 var VISION_MODELS_ROUTE = "/api/dsh-remote-dafeiyu/vision/models";
-var VISION_WEB_STATUS_ROUTE = "/api/dsh-remote-dafeiyu/vision/web/status";
-var VISION_WEB_LOGIN_ROUTE = "/api/dsh-remote-dafeiyu/vision/web/login";
-var VISION_WEB_ASK_ROUTE = "/api/dsh-remote-dafeiyu/vision/web/ask";
-var statusCache = /* @__PURE__ */ new Map();
-var STATUS_TTL_MS = 6e4;
 var MAX_BODY_BYTES = 25 * 1024 * 1024;
 function json(response, status, body) {
   const payload = JSON.stringify(body);
@@ -488,150 +449,11 @@ function visionModelsHandler(deps) {
     }
   };
 }
-var WEB_SITES = ["doubao", "gemini"];
-function parseWebSite(value) {
-  return typeof value === "string" && WEB_SITES.includes(value) ? value : void 0;
-}
-function visionWebStatusHandler(deps) {
-  return async (request, response) => {
-    const denied = rejected(request);
-    if (denied) {
-      json(response, 403, { ok: false, error: denied });
-      return;
-    }
-    if (request.method !== "GET" && request.method !== "POST") {
-      json(response, 405, { ok: false, error: "\u53EA\u652F\u6301 GET / POST" });
-      return;
-    }
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    const raw = (url.searchParams.get("site") ?? "both").toLowerCase();
-    const fresh = url.searchParams.get("fresh") === "1";
-    const sites = raw === "both" ? [...WEB_SITES] : (() => {
-      const one = parseWebSite(raw);
-      return one ? [one] : [];
-    })();
-    if (sites.length === 0) {
-      json(response, 400, { ok: false, error: `site \u53EA\u80FD\u662F ${WEB_SITES.join(" / ")} / both` });
-      return;
-    }
-    const results = [];
-    for (const site of sites) {
-      const cached = statusCache.get(site);
-      if (!fresh && cached && Date.now() - cached.at < STATUS_TTL_MS) {
-        results.push({ ...cached.value, cached: true });
-        continue;
-      }
-      try {
-        const value = await deps.service.webStatus(site);
-        statusCache.set(site, { at: Date.now(), value });
-        results.push({ ...value, cached: false });
-      } catch (error) {
-        results.push({ site, label: site, loggedIn: false, error: String(error?.message ?? error) });
-      }
-    }
-    json(response, 200, { ok: true, sites: results });
-  };
-}
-function visionWebAskHandler(deps) {
-  return async (request, response) => {
-    const denied = rejected(request);
-    if (denied) {
-      json(response, 403, { ok: false, error: denied });
-      return;
-    }
-    if (request.method !== "POST") {
-      json(response, 405, { ok: false, error: "\u53EA\u652F\u6301 POST" });
-      return;
-    }
-    let body = {};
-    try {
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of request) {
-        const buf = chunk;
-        size += buf.length;
-        if (size > 256 * 1024) {
-          json(response, 413, { ok: false, error: "prompt \u592A\u5927\uFF08>256KB\uFF09" });
-          return;
-        }
-        chunks.push(buf);
-      }
-      const text = Buffer.concat(chunks).toString("utf8").trim();
-      if (text !== "") body = JSON.parse(text);
-    } catch {
-      json(response, 400, { ok: false, error: "body \u4E0D\u662F\u5408\u6CD5 JSON" });
-      return;
-    }
-    const prompt = String(body.prompt ?? "").trim();
-    if (prompt === "") {
-      json(response, 400, { ok: false, error: "\u7F3A prompt" });
-      return;
-    }
-    const rawSite = String(body.site ?? "doubao").toLowerCase();
-    const site = parseWebSite(rawSite);
-    if (!site) {
-      json(response, 400, { ok: false, error: "site \u53EA\u80FD\u662F " + WEB_SITES.join(" / ") });
-      return;
-    }
-    const timeoutMs = Number.isFinite(Number(body.timeoutMs)) ? Number(body.timeoutMs) : 18e4;
-    try {
-      const result = await deps.service.webAsk(site, { prompt, timeoutMs });
-      json(response, 200, { ok: true, site, ...result });
-    } catch (error) {
-      const message = String(error?.message ?? error);
-      json(response, 502, { ok: false, site, error: message.slice(0, 600) });
-    }
-  };
-}
-function visionWebLoginHandler(deps) {
-  return async (request, response) => {
-    const denied = rejected(request);
-    if (denied) {
-      json(response, 403, { ok: false, error: denied });
-      return;
-    }
-    if (request.method !== "POST") {
-      json(response, 405, { ok: false, error: "\u53EA\u652F\u6301 POST" });
-      return;
-    }
-    const body = await readBody(request);
-    if (!body.ok) {
-      json(response, body.status, { ok: false, error: body.error });
-      return;
-    }
-    let parsed = {};
-    try {
-      parsed = body.text === "" ? {} : JSON.parse(body.text);
-    } catch {
-      json(response, 400, { ok: false, error: "\u8BF7\u6C42\u4F53\u4E0D\u662F\u5408\u6CD5 JSON" });
-      return;
-    }
-    const site = parseWebSite(parsed.site);
-    if (!site) {
-      json(response, 400, { ok: false, error: `site \u5FC5\u987B\u662F ${WEB_SITES.join(" / ")}` });
-      return;
-    }
-    const waitMs = typeof parsed.waitMs === "number" && Number.isFinite(parsed.waitMs) ? Math.min(Math.max(Math.round(parsed.waitMs), 3e4), 3e5) : 15e4;
-    try {
-      deps.log("\u6253\u5F00\u7F51\u9875\u7248\u767B\u5F55\u7A97\u53E3", { site, waitMs });
-      const result = await deps.service.webLogin(site, waitMs);
-      statusCache.delete(site);
-      deps.log("\u7F51\u9875\u7248\u767B\u5F55\u7ED3\u679C", { site, loggedIn: result.loggedIn });
-      json(response, 200, { ok: true, site, ...result });
-    } catch (error) {
-      json(response, 500, { ok: false, site, error: String(error?.message ?? error) });
-    }
-  };
-}
 function registerVisionRoutes(webServer, deps) {
   const definitions = [
     { kind: "exact", path: VISION_CONFIG_ROUTE, handler: visionConfigHandler(deps) },
     { kind: "exact", path: VISION_RECOGNIZE_ROUTE, handler: visionRecognizeHandler(deps) },
-    { kind: "exact", path: VISION_MODELS_ROUTE, handler: visionModelsHandler(deps) },
-    { kind: "exact", path: VISION_WEB_STATUS_ROUTE, handler: visionWebStatusHandler(deps) },
-    { kind: "exact", path: VISION_WEB_LOGIN_ROUTE, handler: visionWebLoginHandler(deps) },
-    // 2026-12-16：豆包纯文本问答（selfloop 顾问段用）。放在最后，前面各条编号语义不变。
-    { kind: "exact", path: VISION_WEB_ASK_ROUTE, handler: visionWebAskHandler(deps) }
+    { kind: "exact", path: VISION_MODELS_ROUTE, handler: visionModelsHandler(deps) }
   ];
   const off = [];
   const wrapped = definitions.map((definition) => ({
@@ -669,1017 +491,8 @@ function registerVisionRoutes(webServer, deps) {
 }
 
 // src/vision/service.ts
-import fs4 from "node:fs";
-import path4 from "node:path";
-
-// src/vision/web/index.ts
-import fs3 from "node:fs";
-import path3 from "node:path";
-
-// src/vision/web/driver.ts
-import { spawn, execFileSync } from "node:child_process";
-import http from "node:http";
-import net from "node:net";
-import { existsSync, mkdirSync } from "node:fs";
-var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function findBrowser(explicit) {
-  if (explicit) return existsSync(explicit) ? explicit : void 0;
-  const env = (process.env.DAFEIYU_WEBVISION_BROWSER ?? "").trim();
-  if (env !== "") return existsSync(env) ? env : void 0;
-  const candidates = [
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
-  ];
-  return candidates.find((candidate) => existsSync(candidate));
-}
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => port > 0 ? resolve(port) : reject(new Error("\u62FF\u4E0D\u5230\u7A7A\u95F2\u7AEF\u53E3")));
-    });
-  });
-}
-function getJson(url, timeoutMs = 2e3) {
-  return new Promise((resolve, reject) => {
-    const request = http.get(url, { timeout: timeoutMs }, (response) => {
-      const chunks = [];
-      response.on("data", (chunk) => chunks.push(chunk));
-      response.on("end", () => {
-        try {
-          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-        } catch (error) {
-          reject(error);
-        }
-      });
-    });
-    request.on("timeout", () => request.destroy(new Error("CDP \u63A2\u6D4B\u8D85\u65F6")));
-    request.on("error", reject);
-  });
-}
-function killTree(pid, log) {
-  try {
-    if (process.platform === "win32") {
-      spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-    } else {
-      process.kill(-pid, "SIGKILL");
-    }
-  } catch (error) {
-    log("\u6740\u6D4F\u89C8\u5668\u8FDB\u7A0B\u6811\u5931\u8D25", { pid, reason: String(error?.message ?? error) });
-  }
-}
-async function killBrowsersUsingProfile(profileDir, log) {
-  if (!existsSync(profileDir)) return 0;
-  const escaped = profileDir.replace(/'/g, "''");
-  const script = [
-    "$target = '" + escaped + "'",
-    `$hit = Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |`,
-    "  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($target) }",
-    "$n = 0",
-    // 2>$null：`taskkill /T` 会对着"已经被父进程带走的孩子"报 not found，别让它刷屏
-    "foreach ($p in $hit) { try { taskkill /PID $p.ProcessId /T /F 2>$null | Out-Null; $n++ } catch { } }",
-    "Write-Output $n"
-  ].join("\n");
-  try {
-    if (process.platform === "win32") {
-      const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-        encoding: "utf8",
-        timeout: 15e3,
-        stdio: ["ignore", "pipe", "ignore"]
-      });
-      const killed = Number.parseInt(String(out).trim(), 10);
-      if (Number.isFinite(killed) && killed > 0) log("\u6E05\u6389\u4E86\u5360\u7740 profile \u7684\u6D4F\u89C8\u5668\u8FDB\u7A0B", { profileDir, killed });
-      return Number.isFinite(killed) ? killed : 0;
-    }
-    execFileSync("pkill", ["-f", profileDir], { stdio: "ignore", timeout: 1e4 });
-    return 1;
-  } catch {
-    return 0;
-  }
-}
-function startParentWatchdog(browserPid, log) {
-  const timer = setInterval(() => {
-    try {
-      process.kill(browserPid, 0);
-    } catch {
-      clearInterval(timer);
-      return;
-    }
-    if (process.ppid === 1) {
-      clearInterval(timer);
-      killTree(browserPid, log);
-    }
-  }, 5e3);
-  timer.unref?.();
-  return timer;
-}
-async function launchCdpBrowser(options) {
-  const log = options.log ?? (() => void 0);
-  const executable = findBrowser(options.executable);
-  if (!executable) {
-    throw new Error("\u627E\u4E0D\u5230 Edge/Chrome\uFF1A\u53EF\u4EE5\u7528\u73AF\u5883\u53D8\u91CF DAFEIYU_WEBVISION_BROWSER \u6307\u5B9A\u53EF\u6267\u884C\u6587\u4EF6\u8DEF\u5F84");
-  }
-  const headless = options.headless !== false;
-  mkdirSync(options.profileDir, { recursive: true });
-  if (options.killStale !== false) {
-    const killed = await killBrowsersUsingProfile(options.profileDir, log);
-    if (killed > 0) await wait(400);
-  }
-  const port = await freePort();
-  const args = [
-    headless ? "--headless=new" : "--start-maximized",
-    /*
-     * 无头默认视口只有 800x600，宽屏布局会被**折叠**：豆包输入框下面那排技能 chip
-     * （帮我写作 / 图像生成 / 更多技能）会收进「技能」菜单里，按文本找不到「图像生成」。
-     * 给一个接近真机的视口，布局与用户看到的一致。
-     */
-    headless ? "--window-size=1920,1080" : "",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-background-networking",
-    // 关掉 Edge 的账号同步/首次弹窗：新 profile 首启动会弹 edge://sync-confirmation-dialog，
-    // 那个内部页会抢走 page target（见下面 isHttpPage 的注释）。
-    "--disable-sync",
-    "--no-service-autorun",
-    // 上次被强杀（或插件被强退）后，Edge 会弹「恢复页面」气泡并做会话恢复，启动会拖到十几秒。
-    // 登录是"点了就要看见窗口"的动作，这几个开关把那段省掉。
-    "--disable-session-crashed-bubble",
-    "--hide-crash-restore-bubble",
-    "--disable-restore-session-state",
-    "--noerrdialogs",
-    "--disable-features=Translate,OptimizationHints,msSyncConsent,SigninInterception",
-    "--mute-audio",
-    "--hide-scrollbars",
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${options.profileDir}`,
-    "--lang=zh-CN",
-    "about:blank"
-  ];
-  const child = spawn(executable, args, {
-    stdio: "ignore",
-    windowsHide: headless,
-    cwd: options.profileDir
-  });
-  if (typeof child.pid === "number") startParentWatchdog(child.pid, log);
-  let closed = false;
-  let watchdog;
-  const cleanup = async () => {
-    if (closed) return;
-    closed = true;
-    if (watchdog) clearInterval(watchdog);
-    try {
-      await Promise.race([
-        socket.readyState === 1 ? (socket.send(JSON.stringify({ id: -1, method: "Browser.close" })), Promise.resolve()) : Promise.resolve(),
-        wait(2e3)
-      ]);
-      for (let i = 0; i < 40; i += 1) {
-        if (!child.pid) break;
-        try {
-          process.kill(child.pid, 0);
-        } catch {
-          break;
-        }
-        await wait(100);
-      }
-    } catch {
-    }
-    if (typeof child.pid === "number") killTree(child.pid, log);
-    await wait(150);
-  };
-  const readyTimeout = options.readyTimeoutMs ?? 25e3;
-  const deadline = Date.now() + readyTimeout;
-  let target;
-  const isUsablePage = (row) => row.type === "page" && typeof row.webSocketDebuggerUrl === "string" && (row.url === "about:blank" || /^https?:/i.test(row.url ?? ""));
-  while (Date.now() < deadline) {
-    try {
-      const list = await getJson(`http://127.0.0.1:${port}/json/list`);
-      target = list.find(isUsablePage);
-      if (target) break;
-      if (Date.now() > deadline - readyTimeout / 2) {
-        const any = list.find((row) => row.type === "page" && typeof row.webSocketDebuggerUrl === "string");
-        if (any) {
-          target = any;
-          break;
-        }
-      }
-    } catch {
-    }
-    await wait(200);
-  }
-  if (!target?.webSocketDebuggerUrl) {
-    await cleanup();
-    throw new Error(
-      `\u6D4F\u89C8\u5668\u6CA1\u8D77\u6765\uFF08\u7AEF\u53E3 ${port}\uFF0C\u7B49\u4E86 ${Math.round(readyTimeout / 1e3)} \u79D2\uFF09\u3002\u5E38\u89C1\u539F\u56E0\uFF1A\u8FD9\u4E2A profile\uFF08${options.profileDir}\uFF09\u8FD8\u88AB\u522B\u7684 Edge \u8FDB\u7A0B\u5360\u7740\u2014\u2014\u63D2\u4EF6\u5DF2\u5C1D\u8BD5\u81EA\u52A8\u6E05\u7406\uFF1B\u4ECD\u5931\u8D25\u5C31\u624B\u52A8\u5173\u6389\u6240\u6709\u540C\u540D\u7A97\u53E3\u518D\u8BD5\uFF0C\u6216\u5220\u6389\u8BE5 profile \u76EE\u5F55\u8BA9\u5B83\u91CD\u5EFA`
-    );
-  }
-  const WebSocketCtor = globalThis.WebSocket;
-  if (typeof WebSocketCtor !== "function") {
-    await cleanup();
-    throw new Error("\u5BBF\u4E3B Node \u7248\u672C\u8FC7\u4F4E\uFF08\u6CA1\u6709\u5168\u5C40 WebSocket\uFF0C\u9700\u8981 22+\uFF09\uFF0C\u7F51\u9875\u7248\u89C6\u89C9\u4E0D\u53EF\u7528");
-  }
-  const socket = new WebSocketCtor(target.webSocketDebuggerUrl);
-  let nextId = 1;
-  const pending = /* @__PURE__ */ new Map();
-  socket.addEventListener("message", (event) => {
-    let message;
-    try {
-      message = JSON.parse(String(event.data));
-    } catch {
-      return;
-    }
-    if (typeof message.id !== "number") return;
-    const waiter = pending.get(message.id);
-    if (!waiter) return;
-    pending.delete(message.id);
-    clearTimeout(waiter.timer);
-    if (message.error) waiter.reject(new Error(message.error.message ?? "CDP \u9519\u8BEF"));
-    else waiter.resolve(message.result);
-  });
-  socket.addEventListener("close", () => {
-    for (const [id, waiter] of pending) {
-      pending.delete(id);
-      clearTimeout(waiter.timer);
-      waiter.reject(new Error("CDP \u8FDE\u63A5\u65AD\u4E86\uFF08\u6D4F\u89C8\u5668\u88AB\u5173\u6389\uFF1F\uFF09"));
-    }
-  });
-  await new Promise((resolve, reject) => {
-    socket.addEventListener("open", () => resolve());
-    socket.addEventListener("error", () => reject(new Error("\u8FDE\u4E0D\u4E0A CDP WebSocket")));
-    setTimeout(() => reject(new Error("\u8FDE\u4E0D\u4E0A CDP WebSocket\uFF0810s\uFF09")), 1e4);
-  });
-  const call = (method, params, timeoutMs = 2e4) => {
-    const id = nextId++;
-    socket.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(`CDP ${method} \u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
-      }, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
-    });
-  };
-  const evaluate = async (expression, timeoutMs = 3e4) => {
-    const result = await call(
-      "Runtime.evaluate",
-      { expression, awaitPromise: true, returnByValue: true, userGesture: false },
-      timeoutMs
-    );
-    if (result?.exceptionDetails) {
-      const detail = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "\u9875\u9762\u6267\u884C\u51FA\u9519";
-      throw new Error(String(detail).slice(0, 400));
-    }
-    return result?.result?.value;
-  };
-  try {
-    await call("Page.enable", {}, 1e4).catch(() => void 0);
-    await call("Runtime.enable", {}, 1e4).catch(() => void 0);
-    await call("DOM.enable", {}, 1e4).catch(() => void 0);
-    await call("Network.enable", {}, 1e4).catch(() => void 0);
-  } catch {
-  }
-  if (headless) {
-    try {
-      const raw = await evaluate("navigator.userAgent", 5e3);
-      if (typeof raw === "string" && raw.includes("HeadlessChrome")) {
-        await call("Network.setUserAgentOverride", { userAgent: raw.replace("HeadlessChrome", "Chrome") }, 5e3);
-      }
-    } catch {
-    }
-  }
-  return {
-    port,
-    evaluate,
-    call,
-    async goto(url, timeoutMs = 4e4) {
-      await call("Page.navigate", { url }, timeoutMs).catch(() => void 0);
-      const dl = Date.now() + timeoutMs;
-      while (Date.now() < dl) {
-        const state = await evaluate("document.readyState").catch(() => "loading");
-        if (state === "complete") return;
-        await wait(300);
-      }
-    },
-    async bringToFront() {
-      await call("Page.bringToFront", {}, 5e3).catch(() => void 0);
-      await evaluate("(() => { try { window.focus(); return true } catch { return false } })()", 5e3).catch(() => false);
-    },
-    async screenshot(file) {
-      try {
-        const shot = await call("Page.captureScreenshot", { format: "png" }, 15e3);
-        if (shot?.data) {
-          const fs16 = await import("node:fs");
-          fs16.writeFileSync(file, Buffer.from(shot.data, "base64"));
-        }
-      } catch {
-      }
-    },
-    async close() {
-      try {
-        socket.close();
-      } catch {
-      }
-      await cleanup();
-    }
-  };
-}
-
-// src/vision/web/sites.ts
-import os from "node:os";
-import path from "node:path";
 import fs from "node:fs";
-var DOUBAO = {
-  id: "doubao",
-  label: "\u8C46\u5305",
-  homeUrl: "https://www.doubao.com/chat/",
-  loginUrl: "https://www.doubao.com/chat/",
-  editorSelector: ".ProseMirror",
-  authCookies: { url: "https://www.doubao.com", names: ["sessionid", "sessionid_ss"] },
-  imageSkillChip: "\u56FE\u50CF\u751F\u6210",
-  imageSelectors: [
-    '[data-testid="receive_message"] img',
-    ".flow-markdown-body img",
-    '[data-testid="image_generated"] img',
-    'img[src*="flow-doubao"]'
-  ],
-  loginProbe: `(() => {
-    if (document.querySelector('[data-testid="to_login_button"]')) return false;
-    if (location.search.includes('from_logout')) return false;
-    return true;
-  })()`,
-  openUpload: `(() => {
-    const btn = document.querySelector('[data-testid="upload_file_button"]');
-    if (!btn) return false;
-    btn.click();
-    return true;
-  })()`,
-  fileInputSelector: "input[type=file]",
-  projectChip: "\u9879\u76EE",
-  answerSelectors: [
-    // ⚠️ 第一条必须是**收到的那一侧**（2026-12-16 现场）：
-    // 早先是全局的 '[data-testid="message_text_content"]'，它把**用户自己发的那条**也匹配进去了；
-    // 长提问时豆包渲染慢，readAnswer 从后往前取到的就是自己的提问 ——
-    // selfloop 顾问段因此拿回 27027 字「答案」，逐行核对全是提问原文。
-    '[data-testid="receive_message"] [data-testid="message_text_content"]',
-    '[data-testid="receive_message"] [data-testid*="text"]',
-    '[data-testid="receive_message"]',
-    ".flow-markdown-body"
-  ],
-  busySelectors: ['[data-testid="stop_generation_button"]', '[aria-label*="\u505C\u6B62\u751F\u6210"]']
-};
-var GEMINI = {
-  id: "gemini",
-  label: "Gemini",
-  homeUrl: "https://gemini.google.com/app",
-  loginUrl: "https://gemini.google.com/app",
-  editorSelector: ".ql-editor",
-  authCookies: { url: "https://gemini.google.com", names: ["__Secure-1PSID", "SID", "__Secure-3PSID"] },
-  loginProbe: `(() => {
-    const buttons = Array.from(document.querySelectorAll('button'));
-    if (buttons.some((b) => (b.getAttribute('aria-label') || '').trim() === '\u767B\u5F55')) return false;
-    if (document.querySelector('a[href*="accounts.google.com/ServiceLogin"]')) return false;
-    return !!document.querySelector('.ql-editor');
-  })()`,
-  openUpload: `(() => {
-    const btn = document.querySelector('button[aria-label="\u4E0A\u4F20\u548C\u5DE5\u5177"]')
-      || Array.from(document.querySelectorAll('button')).find((b) => /\u4E0A\u4F20\u548C\u5DE5\u5177|Upload and tools/i.test(b.getAttribute('aria-label') || ''));
-    if (!btn) return false;
-    btn.click();
-    return true;
-  })()`,
-  /**
-   * ⚠️ 别写 `input[accept="image/*"]`（精确匹配）：登录后 Gemini 给的是
-   * `accept="image/*,video/*"`，精确匹配会**一个都找不到**，表现是"点了上传却等不到输入框"。
-   * 用子串匹配（`*=`）才稳。
-   */
-  fileInputSelector: 'input[accept*="image/"]',
-  answerSelectors: ["model-response .markdown", "model-response message-content", "response-container", "model-response"],
-  busySelectors: ['[aria-label*="\u505C\u6B62"]', '[aria-label*="Stop"]'],
-  newChat: `(() => {
-    const hit = Array.from(document.querySelectorAll('button, a')).find((el) => {
-      const label = (el.getAttribute('aria-label') || '') + ' ' + (el.innerText || '');
-      return /\u53D1\u8D77\u65B0\u5BF9\u8BDD|New chat/i.test(label);
-    });
-    if (!hit) return false;
-    hit.click();
-    return true;
-  })()`,
-  emptyProbe: `document.querySelectorAll('model-response').length === 0`,
-  sendSelector: 'button[aria-label="\u53D1\u9001"], button[aria-label*="Send"], button[aria-label*="\u53D1\u9001"]'
-};
-var SITES = { doubao: DOUBAO, gemini: GEMINI };
-async function isLoggedIn(client, site) {
-  let cookieVerdict;
-  if (site.authCookies) {
-    try {
-      const result = await client.call(
-        "Network.getCookies",
-        { urls: [site.authCookies.url] },
-        1e4
-      );
-      if (Array.isArray(result?.cookies)) {
-        cookieVerdict = site.authCookies.names.some(
-          (name) => (result.cookies ?? []).some((cookie) => cookie?.name === name && (cookie?.value ?? "") !== "")
-        );
-      }
-    } catch {
-    }
-  }
-  if (cookieVerdict === false) return false;
-  const settled = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.editorSelector)})`, 8e3);
-  if (!settled) return cookieVerdict === true;
-  const first = await client.evaluate(site.loginProbe).catch(() => cookieVerdict === true);
-  if (first) return true;
-  await wait2(1500);
-  return client.evaluate(site.loginProbe).catch(() => false);
-}
-var wait2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function pollTrue(client, expression, timeoutMs, stepMs = 300) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const ok = await client.evaluate(expression).catch(() => false);
-    if (ok) return true;
-    await wait2(stepMs);
-  }
-  return false;
-}
-function writeTempImage(base64, mime) {
-  const ext = mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : mime.includes("gif") ? "gif" : "png";
-  const file = path.join(os.tmpdir(), `dafeiyu-webvision-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`);
-  fs.writeFileSync(file, Buffer.from(base64, "base64"));
-  return file;
-}
-async function setFileInput(client, selector, file) {
-  const handle = await client.call("Runtime.evaluate", {
-    expression: `document.querySelector(${JSON.stringify(selector)})`,
-    returnByValue: false
-  }).catch(() => void 0);
-  const objectId = handle?.result?.objectId;
-  if (!objectId) return false;
-  await client.call("DOM.setFileInputFiles", { files: [file], objectId }, 2e4);
-  return true;
-}
-async function typeInto(client, selector, text) {
-  return client.evaluate(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return false;
-      el.focus();
-      const ok = document.execCommand('insertText', false, ${JSON.stringify(text)});
-      return ok !== false;
-    })()`).catch(() => false);
-}
-async function pressEnter(client) {
-  for (const type of ["rawKeyDown", "keyUp"]) {
-    await client.call("Input.dispatchKeyEvent", {
-      type,
-      key: "Enter",
-      code: "Enter",
-      windowsVirtualKeyCode: 13,
-      nativeVirtualKeyCode: 13
-    });
-  }
-}
-async function clearEditor(client, selector) {
-  return client.evaluate(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return false;
-      el.focus();
-      const selection = window.getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      selection.removeAllRanges();
-      selection.addRange(range);
-      document.execCommand('delete');
-      return true;
-    })()`).catch(() => false);
-}
-function editorEmptyExpression(selector) {
-  return `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? (el.innerText || '').trim() === '' : false })()`;
-}
-async function clickElement(client, selector) {
-  return clickExpression(client, `document.querySelector(${JSON.stringify(selector)})`);
-}
-async function clickExpression(client, expression) {
-  const box = await client.evaluate(`(() => {
-      const el = ${expression};
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center' });
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return null;
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    })()`).catch(() => null);
-  if (!box) return false;
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await client.call("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
-  }
-  return true;
-}
-async function readAnswer(client, selectors, exclude = "") {
-  const list = JSON.stringify(selectors);
-  const result = await client.evaluate(`(() => {
-      // \u8DF3\u8FC7\u300C\u7528\u6237\u81EA\u5DF1\u53D1\u7684\u90A3\u6761\u300D\u8981\u6309\u5F52\u4E00\u5316\u7A7A\u767D\u540E\u6BD4\uFF082026-12-16 \u73B0\u573A\uFF09\uFF1A
-      // \u8C46\u5305\u628A\u7528\u6237\u6D88\u606F\u6E32\u67D3\u8FDB DOM \u65F6\u4F1A\u89C4\u6574\u6362\u884C\u4E0E\u8FDE\u7EED\u7A7A\u683C\uFF0C\u539F\u6587\u4E25\u683C\u76F8\u7B49\u6C38\u8FDC\u4E0D\u6210\u7ACB\uFF0C
-      // \u4E8E\u662F\u957F\u63D0\u95EE\u4F1A\u628A\u63D0\u95EE\u539F\u6587\u5F53\u6210\u7B54\u6848\u8FD4\u56DE\u3002\u5F52\u4E00\u5316\u540E\u6BD4\u624D\u6293\u5F97\u4F4F\u3002
-      // \u6CE8\u610F\uFF1A\u8FD9\u6BB5\u5728\u6A21\u677F\u5B57\u7B26\u4E32\u91CC\uFF0C\u6CE8\u91CA\u4E0D\u80FD\u51FA\u73B0\u53CD\u5F15\u53F7\uFF0C\u6B63\u5219\u7684 s \u8981\u5199\u6210\u53CC\u53CD\u659C\u6760\u3002
-      const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
-      const skip = norm(${JSON.stringify(exclude)});
-      for (const sel of ${list}) {
-        const nodes = Array.from(document.querySelectorAll(sel));
-        if (nodes.length === 0) continue;
-        for (let i = nodes.length - 1; i >= 0; i -= 1) {
-          const text = ((nodes[i].innerText || nodes[i].textContent || '') + '').trim();
-          if (text === '' || (skip !== '' && norm(text) === skip)) continue;
-          return { text, selector: sel };
-        }
-      }
-      return { text: '', selector: '' };
-    })()`).catch(() => ({ text: "", selector: "" }));
-  return result ?? { text: "", selector: "" };
-}
-async function stillBusy(client, selectors) {
-  if (selectors.length === 0) return false;
-  const list = JSON.stringify(selectors);
-  return client.evaluate(`(() => ${list}.some((sel) => !!document.querySelector(sel)))()`).catch(() => false);
-}
-var NOT_LOGGED_IN_HINT = (label) => `${label}\u6CA1\u6709\u767B\u5F55\uFF1A\u5148\u5728\u300C\u80A5\u9C7C\u8BC6\u56FE\u300D\u8BBE\u7F6E\u91CC\u70B9\u300C\u767B\u5F55 ${label}\u300D\uFF0C\u5728\u5F39\u51FA\u7684\u7A97\u53E3\u91CC\u767B\u4E00\u6B21\uFF08cookie \u4F1A\u7559\u5728\u672C\u673A profile \u91CC\uFF0C\u4E4B\u540E\u957F\u671F\u6709\u6548\uFF09`;
-function answerBudgetMs(timeoutMs) {
-  return Math.max(Number.isFinite(timeoutMs) ? timeoutMs : 0, 15e3);
-}
-async function askSite(client, site, options) {
-  const log = options.log ?? (() => void 0);
-  await client.goto(site.homeUrl);
-  const ready = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.editorSelector)})`, 25e3);
-  if (!ready) throw new VisionError(`${site.label}\u9875\u9762\u6CA1\u52A0\u8F7D\u51FA\u6765\uFF08\u627E\u4E0D\u5230\u8F93\u5165\u6846 ${site.editorSelector}\uFF09\uFF1A\u68C0\u67E5\u7F51\u7EDC\uFF0C\u6216\u5148\u5728\u8BBE\u7F6E\u91CC\u767B\u5F55\u4E00\u6B21`, 0);
-  const loggedIn = await isLoggedIn(client, site);
-  if (!loggedIn) throw new VisionError(NOT_LOGGED_IN_HINT(site.label), 401);
-  if (site.newChat) {
-    const clicked = await client.evaluate(site.newChat).catch(() => false);
-    if (clicked && site.emptyProbe) {
-      const clean = await pollTrue(client, site.emptyProbe, 1e4);
-      if (!clean) log("\u65B0\u5BF9\u8BDD\u6CA1\u6E05\u5E72\u51C0\uFF0C\u7EE7\u7EED\uFF08\u53EF\u80FD\u62BD\u5230\u65E7\u56DE\u7B54\uFF09", { site: site.id });
-    }
-  }
-  if (options.project && options.project.trim() !== "") {
-    if (!site.projectChip) {
-      log("\u8BE5\u7AD9\u70B9\u4E0D\u652F\u6301\u300C\u9879\u76EE\u300D\uFF0C\u5FFD\u7565 webProject", { site: site.id });
-    } else {
-      const moved = await selectProject(client, site, options.project.trim());
-      if (!moved) {
-        throw new VisionError(
-          `${site.label}\u5207\u4E0D\u5230\u9879\u76EE\u300C${options.project.trim()}\u300D\uFF1A\u786E\u8BA4\u4FA7\u680F\u300C\u9879\u76EE\u300D\u4E0B\u786E\u5B9E\u6709\u8FD9\u4E2A\u540D\u5B57\uFF08\u62FC\u5199/\u7A7A\u683C\u654F\u611F\uFF09\uFF0C\u6216\u8BE5\u7AD9\u70B9\u4E0D\u652F\u6301\u9879\u76EE`,
-          0
-        );
-      }
-      log("\u5DF2\u5207\u5230\u9879\u76EE", { site: site.id, project: options.project.trim() });
-    }
-  }
-  return askOnCurrentPage(client, site, options);
-}
-async function askOnCurrentPage(client, site, options) {
-  const startedAt = Date.now();
-  const log = options.log ?? (() => void 0);
-  await clearEditor(client, site.editorSelector);
-  const textOnly = options.textOnly === true;
-  if (!textOnly) {
-    const opened = await client.evaluate(site.openUpload).catch(() => false);
-    if (!opened) throw new VisionError(`${site.label}\u9875\u9762\u4E0A\u627E\u4E0D\u5230\u4E0A\u4F20\u5165\u53E3\uFF08\u524D\u7AEF\u53EF\u80FD\u6539\u7248\u4E86\uFF09`, 0);
-    const inputReady = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.fileInputSelector)})`, 8e3);
-    if (!inputReady) throw new VisionError(`${site.label}\u70B9\u4E86\u4E0A\u4F20\u4F46\u6CA1\u51FA\u73B0\u6587\u4EF6\u8F93\u5165\u6846\uFF08\u524D\u7AEF\u53EF\u80FD\u6539\u7248\u4E86\uFF09`, 0);
-  }
-  const imageFile = textOnly ? "" : writeTempImage(options.base64, options.mime);
-  try {
-    const attached = await setFileInput(client, site.fileInputSelector, imageFile).catch(() => false);
-    if (!attached) throw new VisionError(`${site.label}\u585E\u56FE\u5931\u8D25\uFF08file input \u62FF\u4E0D\u5230\u53E5\u67C4\uFF09`, 0);
-    const attachProbe = `(() => {
-      const nodes = document.querySelectorAll('rich-textarea img, [class*="attachment" i], [class*="file-preview" i], [class*="preview" i] img');
-      const text = document.body.innerText || '';
-      const uploading = /\u6B63\u5728\u4E0A\u4F20|\u4E0A\u4F20\u4E2D|Uploading/.test(text);
-      const hinted = /\u89E3\u91CA\u56FE\u7247|\u56FE\u7247\u5DF2\u4E0A\u4F20|Image attached/.test(text);
-      return { uploading, count: nodes.length + (hinted ? 1 : 0) };
-    })()`;
-    const uploadDeadline = Date.now() + 3e4;
-    let attachSeen = false;
-    while (Date.now() < uploadDeadline) {
-      const state = await client.evaluate(attachProbe).catch(() => ({ uploading: false, count: 0 }));
-      if (state.count > 0) attachSeen = true;
-      if (!state.uploading && attachSeen) break;
-      await wait2(400);
-    }
-    if (!attachSeen) log("\u6CA1\u770B\u5230\u9644\u4EF6\u843D\u5730\u8FF9\u8C61\uFF0C\u7EE7\u7EED\uFF08\u4EA4\u7ED9\u56DE\u7B54\u5224\u636E\u8BF4\u8BDD\uFF09", { site: site.id });
-    const typed = await typeInto(client, site.editorSelector, options.prompt);
-    if (!typed) throw new VisionError(`${site.label}\u8F93\u5165\u6846\u62FF\u4E0D\u5230\u7126\u70B9`, 0);
-    const emptyProbe = editorEmptyExpression(site.editorSelector);
-    let sent = false;
-    if (site.sendSelector) {
-      sent = await clickElement(client, site.sendSelector).catch(() => false);
-      if (sent) sent = await pollTrue(client, emptyProbe, 4e3);
-    }
-    if (!sent) {
-      await pressEnter(client);
-      sent = await pollTrue(client, emptyProbe, 3e3);
-    }
-    if (!sent) throw new VisionError(`${site.label}\u6D88\u606F\u6CA1\u53D1\u51FA\u53BB\uFF08\u8F93\u5165\u6846\u91CC\u8FD8\u7559\u7740\u5B57\uFF09\uFF1A\u524D\u7AEF\u53EF\u80FD\u6539\u7248\uFF0C\u6216\u8FD9\u9897\u8D26\u53F7\u88AB\u9650\u5236\u4E86`, 0);
-    let lastText = "";
-    let stableSince = 0;
-    let truncated = false;
-    const answerDeadline = Date.now() + answerBudgetMs(options.timeoutMs);
-    while (Date.now() < answerDeadline) {
-      await wait2(500);
-      const answer = await readAnswer(client, site.answerSelectors, options.prompt);
-      const busy = await stillBusy(client, site.busySelectors);
-      if (answer.text !== lastText) {
-        lastText = answer.text;
-        stableSince = Date.now();
-        continue;
-      }
-      if (lastText !== "" && !busy && Date.now() - stableSince > 1200) break;
-    }
-    if (lastText === "") {
-      const shot = path.join(os.tmpdir(), `dafeiyu-webvision-${site.id}-${Date.now()}.png`);
-      await client.screenshot(shot);
-      throw new VisionError(`${site.label}\u6CA1\u6709\u8FD4\u56DE\u53EF\u8BFB\u7684\u56DE\u7B54\uFF08\u7B49\u4E86 ${Math.round((Date.now() - startedAt) / 1e3)} \u79D2\uFF09\u3002\u622A\u56FE\uFF1A${shot}`, 0);
-    }
-    if (Date.now() >= answerDeadline) truncated = true;
-    log("\u7F51\u9875\u7248\u8BC6\u56FE\u5B8C\u6210", { site: site.id, chars: lastText.length, elapsedMs: Date.now() - startedAt });
-    return { text: lastText, truncated, elapsedMs: Date.now() - startedAt };
-  } finally {
-    try {
-      fs.unlinkSync(imageFile);
-    } catch {
-    }
-  }
-}
-async function selectProject(client, site, projectName) {
-  if (!site.projectChip || projectName.trim() === "") return false;
-  const chip = `Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === ${JSON.stringify(site.projectChip)})`;
-  if (!await clickExpression(client, chip)) return false;
-  await wait2(900);
-  const item = `Array.from(document.querySelectorAll('div, button, li, [role="menuitem"], [role="option"]'))
-      .filter((el) => (el.innerText || '').trim() === ${JSON.stringify(projectName)})
-      .sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0]`;
-  if (!await clickExpression(client, item)) return false;
-  await wait2(1200);
-  return client.evaluate(`Array.from(document.querySelectorAll('button')).some((b) => (b.innerText || '').trim() === ${JSON.stringify(projectName)})`).catch(() => false);
-}
-async function probeLogin(client, site) {
-  await client.goto(site.loginUrl);
-  const ready = await pollTrue(client, `!!document.querySelector(${JSON.stringify(site.editorSelector)})`, 25e3);
-  if (!ready) return { loggedIn: false, url: site.loginUrl };
-  const loggedIn = await isLoggedIn(client, site);
-  const url = await client.evaluate("location.href").catch(() => site.loginUrl);
-  return { loggedIn: !!loggedIn, url };
-}
-
-// src/vision/web/image.ts
-import fs2 from "node:fs";
-import path2 from "node:path";
-var wait3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function imageOutDir(dshHome) {
-  return path2.join(dshHome, "storages", "dsh-remote-dafeiyu", "webvision-images");
-}
-async function switchToImageSkill(client, site) {
-  const chipText = site.imageSkillChip;
-  if (!chipText) return "";
-  const direct = await clickExpression(client, `Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === ${JSON.stringify(chipText)})`);
-  if (direct) {
-    await wait3(1200);
-    return "chip";
-  }
-  const menu = await clickExpression(client, `Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === '\u6280\u80FD')`);
-  if (!menu) return "";
-  await wait3(1200);
-  const item = await clickExpression(client, `Array.from(document.querySelectorAll('div, button, li, [role="menuitem"], [role="option"]'))
-    .filter((el) => (el.innerText || '').trim() === ${JSON.stringify(chipText)})
-    .sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0]`);
-  if (!item) return "";
-  await wait3(1200);
-  return "menu";
-}
-async function readGeneratedImages(client, site) {
-  const selectors = (site.imageSelectors ?? ['[data-testid="receive_message"] img']).join(", ");
-  const raw = await client.evaluate(`(() => {
-      const nodes = Array.from(document.querySelectorAll(${JSON.stringify(selectors)}));
-      const seen = new Set();
-      const out = [];
-      for (const img of nodes) {
-        const src = img.currentSrc || img.src || '';
-        if (!src || seen.has(src)) continue;
-        const w = img.naturalWidth || 0;
-        const h = img.naturalHeight || 0;
-        if (w < 200 || h < 200) continue;   // \u5934\u50CF/\u56FE\u6807
-        seen.add(src);
-        out.push({ src, w, h });
-      }
-      return out;
-    })()`).catch(() => []);
-  return Array.isArray(raw) ? raw : [];
-}
-async function fetchImageAsBase64(client, src) {
-  return client.evaluate(`(async () => {
-      const url = ${JSON.stringify(src)};
-      if (url.startsWith('data:')) return url.split(',')[1] || '';
-      const res = await fetch(url, { credentials: 'include' });
-      if (!res.ok) return '';
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-      return btoa(bin);
-    })()`).catch(() => "");
-}
-function extOf(buf) {
-  if (buf.length > 8 && buf[0] === 137 && buf[1] === 80) return "png";
-  if (buf.length > 3 && buf[0] === 255 && buf[1] === 216) return "jpg";
-  if (buf.length > 12 && buf.slice(8, 12).toString() === "WEBP") return "webp";
-  return "bin";
-}
-async function generateImages(client, site, outDir, options) {
-  const startedAt = Date.now();
-  const log = options.log ?? (() => void 0);
-  const prompt = String(options.prompt ?? "").trim();
-  if (prompt === "") throw new VisionError("\u751F\u56FE\u9700\u8981\u63D0\u793A\u8BCD\uFF08prompt\uFF09", 0);
-  const via = await switchToImageSkill(client, site);
-  if (via === "") {
-    throw new VisionError(
-      `${site.label}\u627E\u4E0D\u5230\u300C\u56FE\u50CF\u751F\u6210\u300D\u5165\u53E3\uFF08\u6280\u80FD chip \u548C\u300C\u6280\u80FD\u300D\u83DC\u5355\u91CC\u90FD\u6CA1\u6709\uFF09\uFF1A\u524D\u7AEF\u53EF\u80FD\u6539\u7248\uFF0C\u6216\u8FD9\u4E2A\u8D26\u53F7\u6CA1\u5F00\u751F\u56FE\u80FD\u529B`,
-      0
-    );
-  }
-  log("\u5DF2\u5207\u5230\u56FE\u50CF\u751F\u6210", { via });
-  await clearEditor(client, site.editorSelector);
-  if (!await typeInto(client, site.editorSelector, prompt)) throw new VisionError(`${site.label}\u8F93\u5165\u6846\u62FF\u4E0D\u5230\u7126\u70B9`, 0);
-  const emptyProbe = `(() => { const el = document.querySelector(${JSON.stringify(site.editorSelector)}); return el ? (el.innerText || '').trim() === '' : false })()`;
-  let sent = false;
-  if (site.sendSelector) {
-    sent = await clickElement(client, site.sendSelector).catch(() => false);
-    if (sent) sent = await pollTrue(client, emptyProbe, 4e3);
-  }
-  if (!sent) {
-    await pressEnter(client);
-    sent = await pollTrue(client, emptyProbe, 3e3);
-  }
-  if (!sent) throw new VisionError(`${site.label}\u751F\u56FE\u8BF7\u6C42\u6CA1\u53D1\u51FA\u53BB\uFF08\u8F93\u5165\u6846\u91CC\u8FD8\u7559\u7740\u5B57\uFF09`, 0);
-  log("\u751F\u56FE\u8BF7\u6C42\u5DF2\u53D1\u9001\uFF0C\u7B49\u51FA\u56FE", { prompt: prompt.slice(0, 40) });
-  const deadline = Date.now() + Math.max(options.timeoutMs ?? 18e4, 6e4);
-  const want = Math.min(Math.max(options.count ?? 1, 1), 4);
-  let images = [];
-  let lastKey = "";
-  let stableAt = 0;
-  while (Date.now() < deadline) {
-    await wait3(Math.max(200, Math.min(2500, options.settleMs ?? 2500)));
-    images = await readGeneratedImages(client, site);
-    const key = images.map((image) => image.src).join("|");
-    if (key !== lastKey) {
-      lastKey = key;
-      stableAt = Date.now();
-      continue;
-    }
-    if (images.length >= want && Date.now() - stableAt > (options.settleMs ?? 8e3)) break;
-  }
-  if (images.length === 0) {
-    const tail = await client.evaluate('(document.body.innerText || "").trim().slice(-300)').catch(() => "");
-    throw new VisionError(
-      `${site.label}\u6CA1\u6709\u51FA\u56FE\uFF08\u7B49\u4E86 ${Math.round((Date.now() - startedAt) / 1e3)} \u79D2\uFF09\u3002\u9875\u9762\u5C3E\u90E8\uFF1A${String(tail).replace(/\s+/g, " ").slice(0, 200)}`,
-      0
-    );
-  }
-  fs2.mkdirSync(outDir, { recursive: true });
-  const files = [];
-  let index = 0;
-  for (const image of images.slice(0, want)) {
-    index += 1;
-    const base64 = await fetchImageAsBase64(client, image.src);
-    if (base64 === "") {
-      log("\u4E0B\u8F7D\u5931\u8D25\uFF08\u53EF\u80FD\u662F\u7B7E\u540D URL \u8FC7\u671F\uFF09", { index, src: image.src.slice(0, 80) });
-      continue;
-    }
-    const buf = Buffer.from(base64, "base64");
-    if (buf.length === 0) continue;
-    const file = path2.join(outDir, `web-image-${Date.now()}-${index}.${extOf(buf)}`);
-    fs2.writeFileSync(file, buf);
-    files.push(file);
-    log("\u5DF2\u4FDD\u5B58\u751F\u6210\u56FE", { index, file, kb: Math.round(buf.length / 1024), w: image.w, h: image.h });
-  }
-  if (files.length === 0) {
-    throw new VisionError(`${site.label}\u51FA\u4E86 ${images.length} \u5F20\u56FE\u4F46\u4E00\u5F20\u90FD\u6CA1\u4E0B\u8F7D\u4E0B\u6765\uFF08\u7B7E\u540D URL \u53EF\u80FD\u5DF2\u8FC7\u671F\uFF09\uFF0C\u53EF\u91CD\u8BD5\u4E00\u6B21`, 0);
-  }
-  return { files, elapsedMs: Date.now() - startedAt, via };
-}
-
-// src/vision/web/index.ts
-function webProfileDir(dshHome, site) {
-  return path3.join(dshHome, "storages", "dsh-remote-dafeiyu", "webvision", site);
-}
-var runtimes = /* @__PURE__ */ new Map();
-var MAX_QUEUE = 2;
-function runtimeOf(site) {
-  let runtime = runtimes.get(site);
-  if (!runtime) {
-    runtime = { chain: Promise.resolve(), pending: 0, lastUsed: 0 };
-    runtimes.set(site, runtime);
-  }
-  return runtime;
-}
-function scheduleIdleClose(site, options) {
-  const runtime = runtimeOf(site);
-  if (runtime.idleTimer) clearTimeout(runtime.idleTimer);
-  const idleMs = options.idleMs ?? 5 * 6e4;
-  runtime.idleTimer = setTimeout(() => {
-    void closeSite(site, options.log);
-  }, idleMs);
-  runtime.idleTimer.unref?.();
-}
-async function closeSite(site, log) {
-  const runtime = runtimes.get(site);
-  if (!runtime) return;
-  if (runtime.idleTimer) {
-    clearTimeout(runtime.idleTimer);
-    runtime.idleTimer = void 0;
-  }
-  const client = runtime.client;
-  runtime.client = void 0;
-  if (client) {
-    log?.("\u5173\u95ED\u7F51\u9875\u7248\u6D4F\u89C8\u5668", { site });
-    await client.close().catch(() => void 0);
-  }
-}
-async function closeAll(log) {
-  for (const site of runtimes.keys()) await closeSite(site, log);
-}
-async function ensureBrowser(site, options, headless) {
-  const runtime = runtimeOf(site);
-  if (runtime.client) {
-    runtime.lastUsed = Date.now();
-    return runtime.client;
-  }
-  const profileDir = webProfileDir(options.dshHome, site);
-  fs3.mkdirSync(profileDir, { recursive: true });
-  const client = await launchCdpBrowser({
-    profileDir,
-    headless,
-    log: options.log
-  });
-  runtime.client = client;
-  runtime.headless = headless;
-  runtime.lastUsed = Date.now();
-  return client;
-}
-async function askViaWeb(site, input, options) {
-  const runtime = runtimeOf(site);
-  if (runtime.pending >= MAX_QUEUE) {
-    throw new VisionError(`${SITES[site].label}\u8FD8\u5728\u5904\u7406\u4E0A\u4E00\u4E2A\u8BF7\u6C42\uFF08\u7F51\u9875\u7248\u4E00\u6B21\u53EA\u80FD\u8DD1\u4E00\u4E2A\uFF09\uFF0C\u7B49\u5B83\u7B54\u5B8C\u518D\u8BD5`, 429);
-  }
-  runtime.pending += 1;
-  const gap = Math.max(0, (options.minGapMs ?? 5e3) - (Date.now() - runtime.lastUsed));
-  const task = runtime.chain.catch(() => void 0).then(async () => {
-    if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
-    const client = await ensureBrowser(site, options, options.headless !== false);
-    try {
-      return await askSite(client, SITES[site], {
-        textOnly: true,
-        base64: "",
-        mime: "image/png",
-        prompt: input.prompt,
-        timeoutMs: input.timeoutMs,
-        project: options.project,
-        log: options.log
-      });
-    } finally {
-      runtime.lastUsed = Date.now();
-      scheduleIdleClose(site, options);
-    }
-  }).finally(() => {
-    runtime.pending = Math.max(0, runtime.pending - 1);
-  });
-  runtime.chain = task.catch(() => void 0);
-  return task;
-}
-async function recognizeViaWeb(site, input, options) {
-  const runtime = runtimeOf(site);
-  if (runtime.pending >= MAX_QUEUE) {
-    throw new VisionError(`${SITES[site].label}\u8FD8\u5728\u5904\u7406\u4E0A\u4E00\u4E2A\u8BF7\u6C42\uFF08\u7F51\u9875\u7248\u4E00\u6B21\u53EA\u80FD\u8DD1\u4E00\u4E2A\uFF09\uFF0C\u7B49\u5B83\u7B54\u5B8C\u518D\u8BD5`, 429);
-  }
-  runtime.pending += 1;
-  const gap = Math.max(0, (options.minGapMs ?? 5e3) - (Date.now() - runtime.lastUsed));
-  const task = runtime.chain.catch(() => void 0).then(async () => {
-    if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
-    const client = await ensureBrowser(site, options, options.headless !== false);
-    try {
-      return await askSite(client, SITES[site], {
-        base64: input.base64,
-        mime: input.mime,
-        prompt: input.prompt,
-        timeoutMs: input.timeoutMs,
-        project: options.project,
-        log: options.log
-      });
-    } finally {
-      runtime.lastUsed = Date.now();
-      scheduleIdleClose(site, options);
-    }
-  }).finally(() => {
-    runtime.pending = Math.max(0, runtime.pending - 1);
-  });
-  runtime.chain = task.catch(() => void 0);
-  return task;
-}
-async function runLoginSession(client, site, options = {}) {
-  const startedAt = Date.now();
-  const deadline = Date.now() + (options.waitMs ?? 18e4);
-  await client.goto(SITES[site].loginUrl);
-  await client.bringToFront();
-  options.log?.("\u767B\u5F55\u7A97\u53E3\u5DF2\u5F39\u51FA\u5E76\u7F6E\u9876", { site });
-  const ready = await pollTrue(client, `!!document.querySelector(${JSON.stringify(SITES[site].editorSelector)})`, 25e3);
-  let loggedIn = false;
-  if (ready) {
-    let streak = 0;
-    while (Date.now() < deadline) {
-      const now = await isLoggedIn(client, SITES[site]);
-      streak = now ? streak + 1 : 0;
-      if (streak >= 2) {
-        loggedIn = true;
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 2e3));
-    }
-  } else {
-    options.log?.("\u767B\u5F55\u7A97\u53E3\u91CC\u9875\u9762\u6CA1\u6E32\u67D3\u51FA\u6765\uFF08\u627E\u4E0D\u5230\u8F93\u5165\u6846\uFF09\uFF0C\u7EE7\u7EED\u7B49", { site });
-  }
-  await client.bringToFront().catch(() => void 0);
-  return { loggedIn, waitedMs: Date.now() - startedAt };
-}
-async function loginSite(site, options) {
-  const runtime = runtimeOf(site);
-  const alreadyBusy = runtime.client !== void 0 || runtime.pending > 0;
-  if (alreadyBusy) await closeSite(site, options.log);
-  const client = await ensureBrowser(site, options, false);
-  try {
-    const result = await runLoginSession(client, site, { waitMs: options.waitMs, log: options.log });
-    runtime.lastUsed = Date.now();
-    scheduleIdleClose(site, { ...options, idleMs: 12e4 });
-    return result;
-  } catch (error) {
-    await closeSite(site, options.log);
-    throw error;
-  }
-}
-async function generateImageViaWeb(site, input, options) {
-  const runtime = runtimeOf(site);
-  if (runtime.pending >= MAX_QUEUE) {
-    throw new VisionError(`${SITES[site].label}\u8FD8\u5728\u5904\u7406\u4E0A\u4E00\u4E2A\u8BF7\u6C42\uFF08\u7F51\u9875\u7248\u4E00\u6B21\u53EA\u80FD\u8DD1\u4E00\u4E2A\uFF09\uFF0C\u7B49\u5B83\u8DD1\u5B8C\u518D\u8BD5`, 429);
-  }
-  runtime.pending += 1;
-  const gap = Math.max(0, (options.minGapMs ?? 5e3) - (Date.now() - runtime.lastUsed));
-  const task = runtime.chain.catch(() => void 0).then(async () => {
-    if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
-    const client = await ensureBrowser(site, options, options.headless !== false);
-    try {
-      await client.goto(SITES[site].loginUrl);
-      const ready = await pollTrue(client, `!!document.querySelector(${JSON.stringify(SITES[site].editorSelector)})`, 25e3);
-      if (!ready) throw new VisionError(`${SITES[site].label}\u9875\u9762\u6CA1\u52A0\u8F7D\u51FA\u6765\uFF08\u627E\u4E0D\u5230\u8F93\u5165\u6846\uFF09`, 0);
-      const loggedIn = await isLoggedIn(client, SITES[site]);
-      if (!loggedIn) {
-        throw new VisionError(
-          `${SITES[site].label}\u6CA1\u6709\u767B\u5F55\uFF1A\u5148\u5728\u8BBE\u7F6E\u9875\u300C\u7F51\u9875\u7248\uFF08\u514D key\uFF09\u300D\u91CC\u70B9\u300C\u767B\u5F55 ${SITES[site].label}\u300D\u767B\u4E00\u6B21`,
-          401
-        );
-      }
-      return await generateImages(client, SITES[site], imageOutDir(options.dshHome), {
-        prompt: input.prompt,
-        count: input.count,
-        timeoutMs: input.timeoutMs,
-        settleMs: input.settleMs,
-        log: options.log
-      });
-    } finally {
-      runtime.lastUsed = Date.now();
-      scheduleIdleClose(site, options);
-    }
-  }).finally(() => {
-    runtime.pending = Math.max(0, runtime.pending - 1);
-  });
-  runtime.chain = task.catch(() => void 0);
-  return task;
-}
-async function webStatus(site, options) {
-  const profileDir = webProfileDir(options.dshHome, site);
-  const base = { site, label: SITES[site].label, profileDir, profileExists: fs3.existsSync(profileDir) };
-  try {
-    const client = await ensureBrowser(site, options, true);
-    const probe = await probeLogin(client, SITES[site]);
-    const runtime = runtimeOf(site);
-    if (runtime.headless === true) await closeSite(site, options.log);
-    else scheduleIdleClose(site, options);
-    return { ...base, loggedIn: probe.loggedIn, url: probe.url };
-  } catch (error) {
-    return { ...base, loggedIn: false, error: String(error?.message ?? error) };
-  }
-}
-
-// src/vision/service.ts
+import path from "node:path";
 var MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 function assertUsable(config, image) {
   if (!config.enabled) {
@@ -1688,87 +501,18 @@ function assertUsable(config, image) {
   if (image.base64 === "") throw new VisionError("\u56FE\u7247\u5185\u5BB9\u4E3A\u7A7A", 0);
   if (image.base64.length * 0.75 > MAX_IMAGE_BYTES) throw new VisionError("\u56FE\u7247\u592A\u5927\uFF08\u4E0A\u9650 20MB\uFF09\uFF0C\u5148\u538B\u7F29\u518D\u53D1", 0);
 }
-async function recognizeViaBrowser(config, image, dshHome, log) {
-  assertUsable(config, image);
-  const prompt = typeof image.prompt === "string" && image.prompt.trim() !== "" ? image.prompt.trim() : config.prompt;
-  const result = await recognizeViaWeb(
-    config.webSite,
-    { base64: image.base64, mime: image.mime, prompt, timeoutMs: config.timeoutMs },
-    { dshHome, headless: config.webHeadless, project: config.webProject, log }
-  );
-  return result.truncated ? `${result.text}
-
-\uFF08\u7F51\u9875\u7248\u751F\u6210\u8D85\u65F6\u88AB\u622A\u65AD\uFF1A\u4EE5\u4E0A\u662F\u5DF2\u751F\u6210\u7684\u90E8\u5206\uFF0C\u53EF\u52A0\u5927\u8D85\u65F6\u6216\u91CD\u8BD5\uFF09` : result.text;
-}
-function composeRecognition(branches) {
-  const ok = branches.filter((b) => b.result.ok && (b.result.text ?? "").trim() !== "");
-  const failed = branches.filter((b) => !(b.result.ok && (b.result.text ?? "").trim() !== ""));
-  if (ok.length === 0) {
-    const reasons = failed.map((b) => `${b.label}=${b.result.error ?? "\u6CA1\u6709\u8FD4\u56DE\u5185\u5BB9"}`).join("\uFF1B");
-    throw new VisionError(`\u8BC6\u56FE\u4E24\u8DEF\u90FD\u5931\u8D25\u4E86\uFF1A${reasons || "\u539F\u56E0\u4E0D\u660E"}`, 0);
-  }
-  const body = ok.length === 1 ? (ok[0]?.result.text ?? "").trim() : ok.map((b) => `\u3010${b.label}\u3011
-${(b.result.text ?? "").trim()}`).join("\n\n");
-  if (failed.length === 0) return body;
-  const note = failed.map((b) => `${b.label} \u5931\u8D25\uFF1A${b.result.error ?? "\u6CA1\u6709\u8FD4\u56DE\u5185\u5BB9"}`).join("\uFF1B");
-  return `${body}
-
-\uFF08\u53E6\u4E00\u8DEF\u6CA1\u6210\uFF0C\u5DF2\u5FFD\u7565\uFF1A${note}\uFF09`;
-}
-async function runRecognition(config, image, deps) {
-  assertUsable(config, image);
-  const plan = planRecognition(config);
-  const webImpl = deps.webRecognize ?? recognizeViaBrowser;
-  const fail = (error) => {
-    const asVision = error;
-    return {
-      ok: false,
-      error: String(asVision?.message ?? error),
-      status: typeof asVision?.status === "number" ? asVision.status : 0
-    };
-  };
-  const webRun = async () => {
-    try {
-      return { ok: true, text: await webImpl(config, image, deps.dshHome, deps.log) };
-    } catch (error) {
-      return fail(error);
-    }
-  };
-  const apiRun = async () => {
-    try {
-      return { ok: true, text: await recognize(config, image) };
-    } catch (error) {
-      return fail(error);
-    }
-  };
-  const webLabel = `\u7F51\u9875\u7248${config.webSite === "gemini" ? " Gemini" : "\u8C46\u5305"}`;
-  const apiLabel = `\u5916\u6302\u6A21\u578B${config.model === "" ? "" : `\uFF08${config.model}\uFF09`}`;
-  if (plan.webSite && plan.api) {
-    const [web, api2] = await Promise.all([webRun(), apiRun()]);
-    deps.log?.("\u8BC6\u56FE\u590D\u5408\u6A21\u5F0F\u5B8C\u6210", { web: web.ok, api: api2.ok });
-    return composeRecognition([
-      { label: webLabel, result: web },
-      { label: apiLabel, result: api2 }
-    ]);
-  }
-  if (plan.webSite) {
-    const web = await webRun();
-    if (!web.ok) throw new VisionError(web.error ?? "\u7F51\u9875\u7248\u8BC6\u56FE\u5931\u8D25", web.status ?? 0);
-    return composeRecognition([{ label: webLabel, result: web }]);
-  }
-  const api = await apiRun();
-  if (!api.ok) throw new VisionError(api.error ?? "\u5916\u6302\u6A21\u578B\u8BC6\u56FE\u5931\u8D25", api.status ?? 0);
-  return composeRecognition([{ label: apiLabel, result: api }]);
+async function runRecognition(config, image, _deps = {}) {
+  return recognize(config, image);
 }
 function visionDir(dshHome) {
-  return path4.join(dshHome, "storages", "dsh-remote-dafeiyu");
+  return path.join(dshHome, "storages", "dsh-remote-dafeiyu");
 }
 function visionConfigFile(dshHome) {
-  return path4.join(visionDir(dshHome), "vision.json");
+  return path.join(visionDir(dshHome), "vision.json");
 }
 function readVisionConfig(file) {
   try {
-    const raw = fs4.readFileSync(file, "utf8");
+    const raw = fs.readFileSync(file, "utf8");
     return normalizeVisionConfig(JSON.parse(raw));
   } catch {
     return { ...DEFAULT_VISION_CONFIG };
@@ -1776,11 +520,11 @@ function readVisionConfig(file) {
 }
 function writeVisionConfig(file, config) {
   try {
-    fs4.mkdirSync(path4.dirname(file), { recursive: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs4.writeFileSync(tmp, `${JSON.stringify(config, null, 2)}
+    fs.writeFileSync(tmp, `${JSON.stringify(config, null, 2)}
 `, "utf8");
-    fs4.renameSync(tmp, file);
+    fs.renameSync(tmp, file);
     return true;
   } catch {
     return false;
@@ -1847,7 +591,7 @@ async function listModels(config) {
     throw new VisionError(`\u6A21\u578B\u5217\u8868\u89E3\u6790\u5931\u8D25\uFF1A${errorSnippet(raw)}`, response.status);
   }
 }
-function createVisionService(dshHome, log, deps) {
+function createVisionService(dshHome, log) {
   const dir = visionDir(dshHome);
   const configFile = visionConfigFile(dshHome);
   let config = readVisionConfig(configFile);
@@ -1865,26 +609,13 @@ function createVisionService(dshHome, log, deps) {
       return { ok: true, config: toView(config) };
     },
     enabled: () => config.enabled,
-    recognize: (image) => runRecognition(config, image, { dshHome, log, webRecognize: deps?.webRecognize }),
+    recognize: (image) => runRecognition(config, image, { log }),
     listModels: () => listModels(config),
-    webStatus: (site) => webStatus(site, { dshHome, headless: config.webHeadless, log }),
-    webAsk: (site, askInput) => askViaWeb(site, askInput, { dshHome, headless: config.webHeadless, project: config.webProject, log }),
-    webLogin: (site, waitMs) => loginSite(site, { dshHome, headless: false, waitMs, log }),
-    generateImage: (prompt, count) => generateImageViaWeb(
-      config.webSite,
-      { prompt, count, timeoutMs: config.timeoutMs },
-      { dshHome, headless: config.webHeadless, project: config.webProject, log }
-    ),
-    dispose: () => closeAll(log),
     describe: () => {
-      const plan = planRecognition(config);
       return {
         enabled: config.enabled,
         protocol: resolveProtocol(config),
-        freeDoubao: config.freeDoubao,
-        mode: config.mode,
-        webSite: plan.webSite,
-        configured: plan.webSite !== null || config.apiKey !== "",
+        configured: config.apiKey !== "",
         apiKeyHint: redactKey(config.apiKey),
         model: config.model
       };
@@ -1896,7 +627,7 @@ function createVisionService(dshHome, log, deps) {
 import { readFile } from "node:fs/promises";
 
 // src/vision/recognize-json.ts
-import path6 from "node:path";
+import path3 from "node:path";
 
 // src/vision/image.ts
 import { deflateSync, inflateSync } from "node:zlib";
@@ -2237,8 +968,8 @@ function viewBoxToRoot(boxInView, origin, scale) {
 }
 
 // src/vision/cache.ts
-import fs5 from "node:fs";
-import path5 from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 import crypto from "node:crypto";
 function sha256(data) {
   return crypto.createHash("sha256").update(data).digest("hex");
@@ -2249,12 +980,12 @@ function createVisionCache(deps) {
   const inFlight = /* @__PURE__ */ new Map();
   const fileOf = (key) => {
     const keyHash = sha256(key);
-    return path5.join(deps.dir, keyHash.slice(0, 2), `${keyHash}.json`);
+    return path2.join(deps.dir, keyHash.slice(0, 2), `${keyHash}.json`);
   };
   return {
     async get(key) {
       try {
-        const raw = await fs5.promises.readFile(fileOf(key), "utf8");
+        const raw = await fs2.promises.readFile(fileOf(key), "utf8");
         const parsed = JSON.parse(raw);
         if (typeof parsed.created_at !== "number" || parsed.value === void 0) return void 0;
         const ageMs = now() - parsed.created_at;
@@ -2267,11 +998,11 @@ function createVisionCache(deps) {
     async set(key, value) {
       try {
         const file = fileOf(key);
-        await fs5.promises.mkdir(path5.dirname(file), { recursive: true });
+        await fs2.promises.mkdir(path2.dirname(file), { recursive: true });
         const payload = JSON.stringify({ created_at: now(), key, value });
         const tmp = `${file}.${process.pid}.tmp`;
-        await fs5.promises.writeFile(tmp, payload, "utf8");
-        await fs5.promises.rename(tmp, file);
+        await fs2.promises.writeFile(tmp, payload, "utf8");
+        await fs2.promises.rename(tmp, file);
       } catch {
       }
     },
@@ -2482,8 +1213,7 @@ function engineLabel(service) {
     const model = typeof config.model === "string" ? config.model : "";
     const protocol = typeof config.protocol === "string" ? config.protocol : "";
     const apiBase = typeof config.apiBase === "string" ? config.apiBase : "";
-    const webSite = typeof config.webSite === "string" ? config.webSite : "";
-    return `${protocol}|${model}|${apiBase}|web:${webSite}`;
+    return `${protocol}|${model}|${apiBase}`;
   } catch {
     return "unknown";
   }
@@ -2522,7 +1252,7 @@ async function runStructuredRecognition(deps, input) {
   const fileSha = sha256(input.bytes);
   const grid = computeGrid(size, input.grid.rows, input.grid.cols);
   const engine = engineLabel(deps.service);
-  const cacheDir = deps.cacheDir ?? path6.resolve(deps.service.dir, "..", "vision-cache");
+  const cacheDir = deps.cacheDir ?? path3.resolve(deps.service.dir, "..", "vision-cache");
   const cache = createVisionCache({ dir: cacheDir, ...deps.cacheTtlMs === void 0 ? {} : { ttlMs: deps.cacheTtlMs } });
   const key = structuredCacheKey({
     fileSha,
@@ -2674,7 +1404,7 @@ function buildVisionTools(service, deps) {
   return [
     stringTool({
       name: "recognize_image",
-      description: '\u9ED8\u8BA4\u8FD4\u56DE**\u7ED3\u6784\u5316 JSON**\uFF08\u5143\u7D20\u6E05\u5355 + \u539F\u56FE\u50CF\u7D20\u6846 + \u683C\u5B50\u53F7\uFF0C\u5E26\u5185\u5BB9\u5BFB\u5740\u7F13\u5B58\uFF09\uFF1B\u8981\u8001\u5F0F\u7EAF\u6587\u672C\u63CF\u8FF0\u5C31\u4F20 format:"text"\u3002\u7528\u4E8E\u770B\u622A\u56FE\u3001\u7167\u7247\u3001\u56FE\u8868\u3001UI\u3001\u62A5\u9519\u622A\u56FE\uFF1Btext \u6863\u542B\u9010\u5B57\u8F6C\u5F55\u3002\u4F20 image_path\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09\uFF1Bprompt \u53EF\u9009\uFF0C\u7528\u4E8E\u672C\u6B21\u4E34\u65F6\u6307\u4EE4\uFF08\u4F8B\u5982"\u53EA\u6284\u62A5\u9519\u90A3\u51E0\u884C"\uFF09\uFF0C\u4E0D\u4F20\u7528\u8BBE\u7F6E\u9875\u7684\u9ED8\u8BA4\u8BC6\u56FE\u63D0\u793A\u8BCD\u3002\u7F51\u9875\u7248\u90A3\u4E00\u8DEF\u5355\u6B21 10~25 \u79D2\uFF1B\u56FE\u7247\u4E0A\u9650 20MB\u3002\u4E0D\u8981\u7528\u5B83\u56DE\u7B54"\u7528\u6237\u5DF2\u7ECF\u8D34\u56FE\u7ED9\u4F60"\u7684\u573A\u666F\u2014\u2014\u90A3\u79CD\u60C5\u51B5\u4F60\u6536\u5230\u7684\u662F\u300C\u3010\u56FE\u7247\u8BC6\u522B\u3011\u300D\u5F00\u5934\u7684\u6587\u672C\uFF0C\u76F4\u63A5\u7528\u5373\u53EF\u3002',
+      description: '\u9ED8\u8BA4\u8FD4\u56DE**\u7ED3\u6784\u5316 JSON**\uFF08\u5143\u7D20\u6E05\u5355 + \u539F\u56FE\u50CF\u7D20\u6846 + \u683C\u5B50\u53F7\uFF0C\u5E26\u5185\u5BB9\u5BFB\u5740\u7F13\u5B58\uFF09\uFF1B\u8981\u8001\u5F0F\u7EAF\u6587\u672C\u63CF\u8FF0\u5C31\u4F20 format:"text"\u3002\u7528\u4E8E\u770B\u622A\u56FE\u3001\u7167\u7247\u3001\u56FE\u8868\u3001UI\u3001\u62A5\u9519\u622A\u56FE\uFF1Btext \u6863\u542B\u9010\u5B57\u8F6C\u5F55\u3002\u4F20 image_path\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09\uFF1Bprompt \u53EF\u9009\uFF0C\u7528\u4E8E\u672C\u6B21\u4E34\u65F6\u6307\u4EE4\uFF08\u4F8B\u5982"\u53EA\u6284\u62A5\u9519\u90A3\u51E0\u884C"\uFF09\uFF0C\u4E0D\u4F20\u7528\u8BBE\u7F6E\u9875\u7684\u9ED8\u8BA4\u8BC6\u56FE\u63D0\u793A\u8BCD\u3002\u56FE\u7247\u4E0A\u9650 20MB\u3002\u4E0D\u8981\u7528\u5B83\u56DE\u7B54"\u7528\u6237\u5DF2\u7ECF\u8D34\u56FE\u7ED9\u4F60"\u7684\u573A\u666F\u2014\u2014\u90A3\u79CD\u60C5\u51B5\u4F60\u6536\u5230\u7684\u662F\u300C\u3010\u56FE\u7247\u8BC6\u522B\u3011\u300D\u5F00\u5934\u7684\u6587\u672C\uFF0C\u76F4\u63A5\u7528\u5373\u53EF\u3002',
       parameters: {
         type: "object",
         properties: {
@@ -2749,116 +1479,37 @@ function buildVisionTools(service, deps) {
       }
     }),
     stringTool({
-      name: "web_image_gen",
-      description: "\u7528**\u672C\u673A\u6D4F\u89C8\u5668\u91CC\u5DF2\u767B\u5F55\u7684\u7F51\u9875\u7248\u8C46\u5305**\u751F\u6210\u56FE\u7247\uFF08\u767D\u5AD6\uFF0C\u4E0D\u82B1 API key\uFF09\uFF1A\u5207\u5230\u300C\u56FE\u50CF\u751F\u6210\u300D\u2192 \u53D1\u63D0\u793A\u8BCD \u2192 \u628A\u51FA\u7684\u56FE\u4E0B\u8F7D\u5230\u672C\u5730\u3002prompt \u662F\u753B\u9762\u63CF\u8FF0\uFF08\u4E2D\u6587/\u82F1\u6587\u90FD\u884C\uFF0C\u8D8A\u5177\u4F53\u8D8A\u597D\uFF1A\u4E3B\u4F53\u3001\u98CE\u683C\u3001\u6784\u56FE\u3001\u80CC\u666F\u3001\u662F\u5426\u8981\u6587\u5B57\uFF09\uFF1Bcount \u60F3\u8981\u51E0\u5F20\uFF08\u9ED8\u8BA4 1\uFF0C\u4E0A\u9650 4\uFF09\uFF1B\u8FD4\u56DE\u672C\u5730\u6587\u4EF6\u7EDD\u5BF9\u8DEF\u5F84\uFF0C\u7528 ![\u63CF\u8FF0](\u8DEF\u5F84) \u6216 [\u63CF\u8FF0](\u8DEF\u5F84) \u5C55\u793A\u7ED9\u7528\u6237\u3002\u5355\u6B21 20~90 \u79D2\uFF1B\u6CA1\u767B\u5F55\u4F1A\u62A5\u300C\u6CA1\u6709\u767B\u5F55\u300D\uFF0C\u5148\u7528 vision_web_status / vision_web_login \u5904\u7406\u3002\u6CE8\u610F\uFF1A\u8FD9\u662F**\u751F\u56FE**\uFF0C\u4E0D\u662F\u8BC6\u56FE\uFF1B\u8981\u770B\u56FE\u8BF7\u7528 recognize_image\u3002",
-      parameters: {
-        type: "object",
-        properties: {
-          prompt: { type: "string", description: "\u753B\u9762\u63CF\u8FF0\uFF08\u4E3B\u4F53 + \u98CE\u683C + \u80CC\u666F\uFF0C\u8D8A\u5177\u4F53\u8D8A\u51C6\uFF09" },
-          count: { type: "number", description: "\u60F3\u8981\u51E0\u5F20\uFF0C\u9ED8\u8BA4 1\uFF0C\u6700\u591A 4" }
-        },
-        required: ["prompt"]
-      },
-      timeoutMs: 24e4,
-      async execute(args) {
-        const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
-        if (prompt === "") throw new Error("\u751F\u56FE\u9700\u8981\u63D0\u793A\u8BCD\uFF08prompt\uFF09");
-        const count = typeof args.count === "number" && Number.isFinite(args.count) ? Math.round(args.count) : 1;
-        const result = await service.generateImage(prompt, count);
-        const ignored = ignoredKeys(args, ["prompt", "count"]);
-        const lines = result.files.map((file, index) => `${index + 1}. ${file}`);
-        const body = [
-          `\u5DF2\u751F\u6210 ${result.files.length} \u5F20\uFF08\u8017\u65F6 ${(result.elapsedMs / 1e3).toFixed(1)} \u79D2\uFF0C\u5165\u53E3\uFF1A${result.via}\uFF09\uFF1A`,
-          ...lines
-        ].join("\n");
-        return ignored.length === 0 ? body : `${body}
-\uFF08\u5FFD\u7565\u672A\u77E5\u53C2\u6570\uFF1A${ignored.join(", ")}\uFF09`;
-      }
-    }),
-    stringTool({
       name: "vision_guide",
-      description: "\u8FD4\u56DE\u300C\u5927\u80A5\u9C7C\u8BC6\u56FE\u300D\u7684\u5B8C\u6574\u4F7F\u7528\u6307\u5357\uFF08\u4E0E skill `dafeiyu-vision` \u540C\u4E00\u4EFD\u6B63\u6587\uFF09\uFF1A\u4EC0\u4E48\u65F6\u5019\u8BE5\u8C03 recognize_image\u3001\u5355\u4E00/\u590D\u5408\u6A21\u5F0F\u3001\u7F51\u9875\u7248\uFF08\u514D key\uFF09\u8981\u767B\u5F55\u3001\u62A5\u9519\u600E\u4E48\u8BFB\u3002\u4E0A\u4E0B\u6587\u91CC\u6CA1\u6709\u8BE5 skill \u65F6\u7528\u5B83\u515C\u5E95\u3002",
+      description: "\u8FD4\u56DE\u300C\u5927\u80A5\u9C7C\u8BC6\u56FE\u300D\u7684\u5B8C\u6574\u4F7F\u7528\u6307\u5357\uFF08\u4E0E skill `dafeiyu-vision` \u540C\u4E00\u4EFD\u6B63\u6587\uFF09\uFF1A\u4EC0\u4E48\u65F6\u5019\u8BE5\u8C03 recognize_image\u3001\u7ED3\u6784\u5316 JSON \u5404\u6863\u53C2\u6570\u3001\u62A5\u9519\u600E\u4E48\u8BFB\u3002\u4E0A\u4E0B\u6587\u91CC\u6CA1\u6709\u8BE5 skill \u65F6\u7528\u5B83\u515C\u5E95\u3002",
       parameters: { type: "object", properties: {} },
       timeoutMs: 15e3,
       async execute() {
         return deps.guideBody();
-      }
-    }),
-    stringTool({
-      name: "vision_web_status",
-      description: '\u67E5\u300C\u7F51\u9875\u7248\u8BC6\u56FE\uFF08\u514D key\uFF09\u300D\u7684\u767B\u5F55\u6001\uFF1A\u8C46\u5305 / Gemini \u662F\u5426\u5DF2\u767B\u5F55\u3002\u8BC6\u56FE\u62A5"\u6CA1\u6709\u767B\u5F55"\u6216\u60F3\u786E\u8BA4\u5F00\u7BB1\u72B6\u6001\u65F6\u5148\u8C03\u5B83\u3002site \u4E0D\u7ED9\u9ED8\u8BA4\u67E5\u4E24\u4E2A\uFF1B\u4F1A\u8D77\u4E00\u6B21\u65E0\u5934\u6D4F\u89C8\u5668\uFF083~8 \u79D2\uFF09\u3002',
-      parameters: {
-        type: "object",
-        properties: {
-          site: { type: "string", enum: ["doubao", "gemini", "both"], description: "\u8981\u67E5\u54EA\u4E2A\u7AD9\u70B9\uFF0C\u9ED8\u8BA4 both" }
-        }
-      },
-      timeoutMs: 9e4,
-      async execute(args) {
-        const raw = typeof args.site === "string" ? args.site : "both";
-        const sites = raw === "both" ? ["doubao", "gemini"] : raw === "doubao" || raw === "gemini" ? [raw] : [];
-        if (sites.length === 0) throw new Error("site \u53EA\u80FD\u662F doubao / gemini / both");
-        const rows = [];
-        for (const site of sites) {
-          try {
-            rows.push(await service.webStatus(site));
-          } catch (error) {
-            rows.push({ site, label: SITES[site].label, loggedIn: false, error: String(error?.message ?? error) });
-          }
-        }
-        const ignored = ignoredKeys(args, ["site"]);
-        const summary = rows.map((row) => `${row.label ?? row.site}\uFF1A${row.loggedIn === true ? "\u5DF2\u767B\u5F55" : `\u672A\u767B\u5F55${row.error ? `\uFF08${String(row.error)}\uFF09` : ""}`}`).join("\uFF1B");
-        return ignored.length === 0 ? `${summary}
-${JSON.stringify(rows)}` : `${summary}
-${JSON.stringify(rows)}
-\uFF08\u5FFD\u7565\u672A\u77E5\u53C2\u6570\uFF1A${ignored.join(", ")}\uFF09`;
-      }
-    }),
-    stringTool({
-      name: "vision_web_login",
-      description: "\u5728\u7528\u6237\u673A\u5668\u4E0A**\u5F39\u51FA\u4E00\u4E2A\u6709\u5934\u6D4F\u89C8\u5668\u7A97\u53E3**\uFF0C\u8BA9\u7528\u6237\u767B\u5F55\u7F51\u9875\u7248\u8C46\u5305 / Gemini\u3002\u53EA\u5728\u786E\u8BA4\u672A\u767B\u5F55\u3001\u4E14\u7528\u6237\u4EBA\u5C31\u5728\u7535\u8111\u524D\u65F6\u8C03\u7528\uFF08\u7A97\u53E3\u4F1A\u62A2\u7126\u70B9\uFF09\uFF1B\u6700\u591A\u7B49 150 \u79D2\u3002\u767B\u5F55\u6001\u5B58\u5728\u672C\u673A profile \u91CC\uFF0C\u4E4B\u540E\u957F\u671F\u6709\u6548\u3002\u522B\u8FDE\u7740\u91CD\u8BD5\u2014\u2014\u7528\u6237\u6CA1\u767B\u5B8C\u91CD\u8BD5\u4E5F\u662F\u767D\u7B49\u3002",
-      parameters: {
-        type: "object",
-        properties: {
-          site: { type: "string", enum: ["doubao", "gemini"], description: "\u8981\u767B\u5F55\u54EA\u4E2A\u7AD9\u70B9" }
-        },
-        required: ["site"]
-      },
-      timeoutMs: 24e4,
-      async execute(args) {
-        const site = typeof args.site === "string" ? args.site : "";
-        if (site !== "doubao" && site !== "gemini") throw new Error("site \u53EA\u80FD\u662F doubao / gemini");
-        const result = await service.webLogin(site, 15e4);
-        const label = SITES[site].label;
-        const ignored = ignoredKeys(args, ["site"]);
-        const tail = ignored.length === 0 ? "" : `
-\uFF08\u5FFD\u7565\u672A\u77E5\u53C2\u6570\uFF1A${ignored.join(", ")}\uFF09`;
-        return result.loggedIn ? `${label} \u5DF2\u767B\u5F55\uFF08\u767B\u5F55\u6001\u5B58\u5728\u672C\u673A profile\uFF0C\u4E4B\u540E\u4E0D\u7528\u518D\u767B\uFF09\u3002\u7B49\u4E86 ${Math.round(result.waitedMs / 1e3)} \u79D2\u3002${tail}` : `${label} \u8FD8\u6CA1\u767B\u4E0A\uFF1A\u7A97\u53E3\u91CC\u6CA1\u68C0\u51FA\u767B\u5F55\u6001\uFF08\u53EF\u80FD\u7528\u6237\u4E0D\u5728\u3001\u6216\u767B\u5230\u4E00\u534A\u5173\u4E86\u7A97\u53E3\uFF09\u3002\u7B49\u4E86 ${Math.round(result.waitedMs / 1e3)} \u79D2\uFF1B\u53EF\u4EE5\u518D\u8C03\u4E00\u6B21\uFF0C\u6216\u8BA9\u7528\u6237\u81EA\u5DF1\u5728\u8BBE\u7F6E\u9875\u70B9\u300C\u767B\u5F55 ${label}\u300D\u3002${tail}`;
       }
     })
   ];
 }
 
 // src/vision/skill.ts
-import { cpSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import path7 from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import path4 from "node:path";
 var VISION_SKILL_NAME = "dafeiyu-vision";
 var SKILL_VERSION_FILE = ".dafeiyu-skill-version";
 var VISION_GUIDE_FALLBACK = [
   "# \u5927\u80A5\u9C7C\u8BC6\u56FE",
   "",
-  "\u8C03 `recognize_image({ image_path, prompt? })` \u628A\u672C\u5730\u56FE\u7247\u4EA4\u7ED9\u5916\u6302\u89C6\u89C9\u6A21\u578B\uFF08\u6216\u672C\u673A\u5DF2\u767B\u5F55\u7684\u7F51\u9875\u7248\u8C46\u5305/Gemini\uFF09\uFF1A",
+  "\u8C03 `recognize_image({ image_path, prompt? })` \u628A\u672C\u5730\u56FE\u7247\u4EA4\u7ED9\u5916\u6302\u89C6\u89C9\u6A21\u578B\uFF1A",
   '**\u9ED8\u8BA4\u8FD4\u56DE\u7ED3\u6784\u5316 JSON**\uFF08\u5143\u7D20\u6E05\u5355 + \u539F\u56FE\u50CF\u7D20\u6846 + \u683C\u5B50\u53F7\uFF0C\u5E26\u5185\u5BB9\u5BFB\u5740\u7F13\u5B58\uFF09\uFF1B\u8981\u8001\u5F0F\u7EAF\u6587\u672C\u63CF\u8FF0\u4F20 `format:"text"`\u3002',
   "\u62FF\u56DE\u7ED3\u679C\u540E\u57FA\u4E8E\u5B83\u56DE\u7B54\uFF1B\u4E0D\u8981\u58F0\u79F0\u81EA\u5DF1\u770B\u5230\u4E86\u539F\u56FE\u3002",
   "",
-  "- `vision_web_status` \u67E5\u7F51\u9875\u7248\u767B\u5F55\u6001\uFF1B`vision_web_login` \u5F39\u7A97\u8BA9\u7528\u6237\u767B\u5F55\uFF08\u9700\u8981\u4EBA\u5728\u7535\u8111\u524D\uFF09\u3002",
+  "- \u7F51\u9875\u7248\uFF08\u767D\u5AD6\u8C46\u5305 / Gemini\uFF09\u5DF2\u8FC1\u53BB\u300C\u80A5\u9C7C\u641C\u7D22\u300D\uFF1B\u8BC6\u56FE\u53EA\u8D70\u5916\u6302\u89C6\u89C9\u6A21\u578B\u3002",
   "- \u62A5\u9519\u539F\u6587\u7167\u8F6C\u7ED9\u7528\u6237\uFF0C\u522B\u81EA\u5DF1\u731C\u539F\u56E0\uFF1B\u5B8C\u6574\u6307\u5357\u89C1 skill `dafeiyu-vision`\u3002"
 ].join("\n");
 function fingerprintDir(dir) {
   const walk = (rel) => {
     let entries;
     try {
-      entries = readdirSync(path7.join(dir, rel), { withFileTypes: true });
+      entries = readdirSync(path4.join(dir, rel), { withFileTypes: true });
     } catch {
       return [];
     }
@@ -2868,7 +1519,7 @@ function fingerprintDir(dir) {
       if (entry.isDirectory()) out.push(...walk(childRel));
       else {
         try {
-          out.push(`${childRel}:${statSync(path7.join(dir, childRel)).size}`);
+          out.push(`${childRel}:${statSync(path4.join(dir, childRel)).size}`);
         } catch {
           out.push(`${childRel}:?`);
         }
@@ -2881,7 +1532,7 @@ function fingerprintDir(dir) {
 function listSkillFiles(base, rel = "") {
   let entries;
   try {
-    entries = readdirSync(path7.join(base, rel), { withFileTypes: true });
+    entries = readdirSync(path4.join(base, rel), { withFileTypes: true });
   } catch {
     return [];
   }
@@ -2898,13 +1549,13 @@ function verifySkillInstall(deps) {
   const files = listSkillFiles(deps.assetsRoot);
   if (!files.includes("SKILL.md")) problems.push("\u5305\u5185\u6CA1\u6709 SKILL.md");
   for (const rel of files) {
-    const target = path7.join(deps.targetDir, rel);
-    if (!existsSync2(target)) {
+    const target = path4.join(deps.targetDir, rel);
+    if (!existsSync(target)) {
       problems.push(`\u6CA1\u94FA\u5230\uFF1A${rel}`);
       continue;
     }
     try {
-      if (!readFileSync(path7.join(deps.assetsRoot, rel)).equals(readFileSync(target))) problems.push(`\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A${rel}`);
+      if (!readFileSync(path4.join(deps.assetsRoot, rel)).equals(readFileSync(target))) problems.push(`\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A${rel}`);
     } catch (error) {
       problems.push(`\u8BFB\u4E0D\u51FA\u6765\uFF1A${rel}\uFF08${String(error?.message ?? error).slice(0, 60)}\uFF09`);
     }
@@ -2914,19 +1565,19 @@ function verifySkillInstall(deps) {
 function installBundledSkills(deps) {
   let entries;
   try {
-    entries = readdirSync(deps.assetsRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => ({ name: entry.name, dir: path7.join(deps.assetsRoot, entry.name) })).filter((entry) => existsSync2(path7.join(entry.dir, "SKILL.md")));
+    entries = readdirSync(deps.assetsRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => ({ name: entry.name, dir: path4.join(deps.assetsRoot, entry.name) })).filter((entry) => existsSync(path4.join(entry.dir, "SKILL.md")));
   } catch (error) {
     return { ok: false, installed: [], reason: `missing-asset: ${String(error?.message ?? error).slice(0, 80)}` };
   }
   if (entries.length === 0) return { ok: false, installed: [], reason: `no-skill-under: ${deps.assetsRoot}` };
   const installed = [];
   for (const entry of entries) {
-    const target = path7.join(deps.dshHome, "skills", entry.name);
-    const stamp = path7.join(target, SKILL_VERSION_FILE);
+    const target = path4.join(deps.dshHome, "skills", entry.name);
+    const stamp = path4.join(target, SKILL_VERSION_FILE);
     try {
-      if (existsSync2(stamp) && fingerprintDir(entry.dir) === fingerprintDir(target)) continue;
-      mkdirSync2(path7.dirname(target), { recursive: true });
-      if (existsSync2(target)) rmSync(target, { recursive: true, force: true });
+      if (existsSync(stamp) && fingerprintDir(entry.dir) === fingerprintDir(target)) continue;
+      mkdirSync(path4.dirname(target), { recursive: true });
+      if (existsSync(target)) rmSync(target, { recursive: true, force: true });
       cpSync(entry.dir, target, { recursive: true });
       writeFileSync(stamp, `${deps.version}
 `, "utf8");
@@ -2956,7 +1607,7 @@ var cachedBody;
 function readVisionSkillBody(assetsRoot) {
   if (cachedBody !== void 0) return cachedBody;
   try {
-    cachedBody = stripFrontmatter(readFileSync(path7.join(assetsRoot, "SKILL.md"), "utf8"));
+    cachedBody = stripFrontmatter(readFileSync(path4.join(assetsRoot, "SKILL.md"), "utf8"));
   } catch {
     cachedBody = VISION_GUIDE_FALLBACK;
   }
@@ -2969,19 +1620,19 @@ var GUIDANCE = [
   "## \u8BC6\u56FE\u80FD\u529B",
   '\u4F60\u53EF\u4EE5\u770B\u61C2\u56FE\uFF1A\u8C03 `recognize_image({ image_path })` \u628A\u672C\u5730\u56FE\u7247\u4EA4\u7ED9\u89C6\u89C9\u80FD\u529B\uFF0C**\u9ED8\u8BA4\u8FD4\u56DE\u7ED3\u6784\u5316 JSON**\uFF08\u5143\u7D20\u6E05\u5355 + \u539F\u56FE\u50CF\u7D20\u6846 + \u683C\u5B50\u53F7\uFF0C\u5E26\u7F13\u5B58\uFF09\uFF1B\u8981\u7EAF\u6587\u672C\u63CF\u8FF0\u5C31\u4F20 `format:"text"`\u3002',
   "\u7528\u6237\u8BF4\u300C\u770B\u770B\u8FD9\u5F20\u56FE / \u8FD9\u4E2A\u622A\u56FE / \u8FD9\u62A5\u9519\u4EC0\u4E48\u610F\u601D\u300D\u5E76\u7ED9\u51FA\u56FE\u7247\u8DEF\u5F84\u65F6\u7528\u5B83\uFF1B\u7528\u6237\u5DF2\u7ECF\u8D34\u56FE\u7684\u8BDD\u4F60\u6536\u5230\u7684\u662F\u300C\u3010\u56FE\u7247\u8BC6\u522B\u3011\u300D\u5F00\u5934\u7684\u6587\u672C\uFF0C\u76F4\u63A5\u7528\uFF0C\u4E0D\u8981\u58F0\u79F0\u4F60\u770B\u5230\u4E86\u539F\u56FE\u3002",
-  "\u8BC6\u56FE\u8D70\u54EA\u4E00\u8DEF\uFF08API / \u7F51\u9875\u7248\u514D key / \u4E24\u8DEF\u5408\u5E76\uFF09\u7531\u8BBE\u7F6E\u9875\u51B3\u5B9A\uFF1B\u62A5\u9519\u5148\u770B\u539F\u6587\uFF0C\u5B8C\u6574\u6307\u5357\u89C1 skill `dafeiyu-vision`\uFF0C\u6216\u8C03 `vision_guide`\u3002",
-  "\u6392\u969C\u4E24\u4EF6\u5957\uFF1A`vision_web_status` \u67E5\u7F51\u9875\u7248\u767B\u5F55\u6001\uFF0C`vision_web_login` \u5F39\u7A97\u8BA9\u7528\u6237\u767B\u5F55\uFF08\u9700\u8981\u4EBA\u5728\u7535\u8111\u524D\uFF09\u3002"
+  "\u8BC6\u56FE\u8D70\u5916\u6302\u89C6\u89C9\u6A21\u578B\uFF08\u6A21\u578B / \u534F\u8BAE / key \u5728\u8BBE\u7F6E\u9875\u300C\u80A5\u9C7C\u8BC6\u56FE\u300D\u91CC\u914D\uFF09\uFF1B\u62A5\u9519\u5148\u770B\u539F\u6587\uFF0C\u5B8C\u6574\u6307\u5357\u89C1 skill `dafeiyu-vision`\uFF0C\u6216\u8C03 `vision_guide`\u3002",
+  "\u7F51\u9875\u7248\uFF08\u767D\u5AD6\u8C46\u5305 / Gemini\uFF09\u5DF2\u8FC1\u53BB\u300C\u80A5\u9C7C\u641C\u7D22\u300D\uFF0C\u8BC6\u56FE\u4E0D\u518D\u8D70\u7F51\u9875\u7248\u3002"
 ].join("\n");
 function packageRoot() {
   try {
-    return path8.resolve(path8.dirname(fileURLToPath(import.meta.url)), "..", "..");
+    return path5.resolve(path5.dirname(fileURLToPath(import.meta.url)), "..", "..");
   } catch {
     return process.cwd();
   }
 }
 function packageVersion() {
   try {
-    const parsed = JSON.parse(readFileSync2(path8.join(packageRoot(), "package.json"), "utf8"));
+    const parsed = JSON.parse(readFileSync2(path5.join(packageRoot(), "package.json"), "utf8"));
     return typeof parsed.version === "string" ? parsed.version : "unknown";
   } catch {
     return "unknown";
@@ -2990,7 +1641,7 @@ function packageVersion() {
 function startVision(ctx, deps) {
   const service = createVisionService(deps.dshHome, deps.log);
   const probe = {};
-  const skillAssetsRoot = path8.join(packageRoot(), "assets", "skills", VISION_SKILL_NAME);
+  const skillAssetsRoot = path5.join(packageRoot(), "assets", "skills", VISION_SKILL_NAME);
   let web;
   let unregister;
   let started = false;
@@ -3000,7 +1651,7 @@ function startVision(ctx, deps) {
   try {
     const installed = installBundledSkills({
       dshHome: deps.dshHome,
-      assetsRoot: path8.join(packageRoot(), "assets", "skills"),
+      assetsRoot: path5.join(packageRoot(), "assets", "skills"),
       version: packageVersion(),
       log: deps.log
     });
@@ -3013,7 +1664,7 @@ function startVision(ctx, deps) {
     try {
       const definitions = buildVisionTools(service, {
         guideBody: () => readVisionSkillBody(skillAssetsRoot),
-        cacheDir: path8.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "vision-cache"),
+        cacheDir: path5.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "vision-cache"),
         log: deps.log
       });
       for (const definition of definitions) host.register(definition);
@@ -3151,7 +1802,6 @@ function startVision(ctx, deps) {
     } catch {
     }
     if (started) deps.log("\u8BC6\u56FE\u8DEF\u7531\u5DF2\u505C");
-    void service.dispose().catch(() => void 0);
   };
   return {
     stop,
@@ -3165,17 +1815,17 @@ function startVision(ctx, deps) {
 }
 
 // src/xyq/start.ts
-import path22 from "node:path";
+import path19 from "node:path";
 
 // src/xyq/service.ts
-import fs10 from "node:fs";
-import path14 from "node:path";
+import fs7 from "node:fs";
+import path11 from "node:path";
 
 // src/xyq/cli.ts
-import { spawn as spawn2 } from "node:child_process";
-import fs6 from "node:fs";
-import os2 from "node:os";
-import path9 from "node:path";
+import { spawn } from "node:child_process";
+import fs3 from "node:fs";
+import os from "node:os";
+import path6 from "node:path";
 function platformDir() {
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   if (process.platform === "win32") return `win32-${arch}`;
@@ -3190,47 +1840,47 @@ function binaryName() {
 }
 function locateXyqCli(options = {}) {
   const env = options.env ?? process.env;
-  const home = options.home ?? os2.homedir();
+  const home = options.home ?? os.homedir();
   const platform = options.platform ?? process.platform;
   const exists = options.exists ?? ((file) => {
     try {
-      return fs6.statSync(file).isFile();
+      return fs3.statSync(file).isFile();
     } catch {
       return false;
     }
   });
   const candidates = [env.XYQ_CLI_PATH, ...cachedCliCandidates(home)];
   const name = binaryNameFor(platform);
-  for (const dir of (env.PATH ?? "").split(path9.delimiter)) {
+  for (const dir of (env.PATH ?? "").split(path6.delimiter)) {
     if (dir.trim() === "") continue;
-    candidates.push(path9.join(dir, name));
+    candidates.push(path6.join(dir, name));
   }
   for (const candidate of candidates) {
     if (candidate !== void 0 && candidate !== "" && exists(candidate)) return candidate;
   }
   return void 0;
 }
-function cachedCliCandidates(home = os2.homedir()) {
-  const base = path9.join(home, ".cache", "pippit-tool-cli", "xyq-skill", platformDir(), "current");
+function cachedCliCandidates(home = os.homedir()) {
+  const base = path6.join(home, ".cache", "pippit-tool-cli", "xyq-skill", platformDir(), "current");
   return [
-    path9.join(base, "node_modules", "@pippit-dev", "cli", "bin", binaryName()),
-    path9.join(base, "node_modules", ".bin", binaryName())
+    path6.join(base, "node_modules", "@pippit-dev", "cli", "bin", binaryName()),
+    path6.join(base, "node_modules", ".bin", binaryName())
   ];
 }
-function ensureCliScript(home = os2.homedir()) {
-  return path9.join(home, ".agents", "skills", "xyq-skill", "scripts", "ensure-cli.js");
+function ensureCliScript(home = os.homedir()) {
+  return path6.join(home, ".agents", "skills", "xyq-skill", "scripts", "ensure-cli.js");
 }
 var defaultCliRunner = (args, options) => new Promise((resolve) => {
   const target = cliPathForRun(args);
   const spawned = spawnArgsFor(target, args.slice(1));
-  const child = spawn2(spawned.command, spawned.argv, {
+  const child = spawn(spawned.command, spawned.argv, {
     env: { ...process.env, ...options.env },
     windowsHide: true,
     // 同 sprite/browser.ts 的理由：**别继承宿主的工作目录**。
     // 子进程以某个目录为 cwd 时，Windows 不允许把那个目录改名；DSH 自更新恰恰要把
     // `D:\FeiYu` 改成 `D:\FeiYu.old-*`，一个还活着的子进程就能让安装器连试 10 次
     // `error 32` 后放弃（2026-11-12 现场就是这样）。CLI 跑完就退，但别赌它来得及。
-    cwd: os2.tmpdir()
+    cwd: os.tmpdir()
   });
   let stdout = "";
   let stderr = "";
@@ -3270,9 +1920,9 @@ function truncateTail(text, limit = 64 * 1024) {
   return text.length <= limit ? text : text.slice(text.length - limit);
 }
 async function installCli(run, options = {}) {
-  const home = options.home ?? os2.homedir();
+  const home = options.home ?? os.homedir();
   const script = ensureCliScript(home);
-  if (!fs6.existsSync(script)) return void 0;
+  if (!fs3.existsSync(script)) return void 0;
   const result = await run([process.execPath, script], { env: {}, timeoutMs: options.timeoutMs ?? XYQ_INSTALL_TIMEOUT_MS });
   if (result.timedOut) return void 0;
   const lines = truncateTail(result.stdout).split(/\r?\n/).filter((line) => line.trim() !== "");
@@ -3286,27 +1936,27 @@ async function installCli(run, options = {}) {
   return void 0;
 }
 async function resolveCliPath(run, options = {}) {
-  const home = options.home ?? os2.homedir();
+  const home = options.home ?? os.homedir();
   for (const candidate of cachedCliCandidates(home)) {
-    if (fs6.existsSync(candidate)) return candidate;
+    if (fs3.existsSync(candidate)) return candidate;
   }
   const installed = await installCli(run, { home });
-  if (installed !== void 0 && fs6.existsSync(installed)) {
-    options.log?.("\u5C0F\u4E91\u96C0 CLI \u5DF2\u5B89\u88C5", { path: path9.basename(installed) });
+  if (installed !== void 0 && fs3.existsSync(installed)) {
+    options.log?.("\u5C0F\u4E91\u96C0 CLI \u5DF2\u5B89\u88C5", { path: path6.basename(installed) });
     return installed;
   }
   return void 0;
 }
 
 // src/xyq/selfheal.ts
-import fs8 from "node:fs";
-import os4 from "node:os";
-import path11 from "node:path";
+import fs5 from "node:fs";
+import os3 from "node:os";
+import path8 from "node:path";
 
 // src/xyq/jimeng/cli.ts
-import fs7 from "node:fs";
-import os3 from "node:os";
-import path10 from "node:path";
+import fs4 from "node:fs";
+import os2 from "node:os";
+import path7 from "node:path";
 function exeName(base, platform) {
   return platform === "win32" ? `${base}.exe` : base;
 }
@@ -3327,9 +1977,9 @@ function compareVersion(a, b) {
 function fromPath(pathValue, fileName, platform, exists) {
   if (pathValue === void 0 || pathValue === "") return [];
   const found = [];
-  for (const dir of pathValue.split(path10.delimiter)) {
+  for (const dir of pathValue.split(path7.delimiter)) {
     if (dir.trim() === "") continue;
-    const candidate = path10.join(dir, fileName);
+    const candidate = path7.join(dir, fileName);
     if (exists(candidate)) found.push(candidate);
     if (platform === "win32" && !fileName.toLowerCase().endsWith(".exe") && exists(`${candidate}.exe`)) found.push(`${candidate}.exe`);
   }
@@ -3343,36 +1993,36 @@ function firstExisting(candidates, exists) {
 }
 function locateJimengCli(deps = {}) {
   const env = deps.env ?? process.env;
-  const home = deps.home ?? os3.homedir();
+  const home = deps.home ?? os2.homedir();
   const platform = deps.platform ?? process.platform;
   const exists = deps.exists ?? ((file) => {
     try {
-      return fs7.statSync(file).isFile();
+      return fs4.statSync(file).isFile();
     } catch {
       return false;
     }
   });
   const listDir = deps.listDir ?? ((dir) => {
     try {
-      return fs7.readdirSync(dir);
+      return fs4.readdirSync(dir);
     } catch {
       return [];
     }
   });
   const novelName = exeName("jimeng-novel", platform);
-  const releasesRoot = path10.join(home, ".local", "share", "jimeng-novel", "releases");
+  const releasesRoot = path7.join(home, ".local", "share", "jimeng-novel", "releases");
   const releases = listDir(releasesRoot).filter((name) => name.startsWith("jimeng-novel-")).sort(compareVersion).reverse();
   const novelCandidates = [
     env.JIMENG_NOVEL_CLI,
-    ...releases.map((name) => path10.join(releasesRoot, name, novelName)),
-    path10.join(home, ".local", "bin", novelName),
+    ...releases.map((name) => path7.join(releasesRoot, name, novelName)),
+    path7.join(home, ".local", "bin", novelName),
     ...fromPath(env.PATH, novelName, platform, exists)
   ];
   const canvasName = exeName("dreamina-canvas", platform);
   const canvasCandidates = [
     env.DREAMINA_CANVAS_CLI,
-    path10.join(home, "bin", canvasName),
-    path10.join(home, ".local", "bin", canvasName),
+    path7.join(home, "bin", canvasName),
+    path7.join(home, ".local", "bin", canvasName),
     ...fromPath(env.PATH, canvasName, platform, exists)
   ];
   const novel = firstExisting(novelCandidates, exists);
@@ -3394,14 +2044,14 @@ function truncate(text, limit = 400) {
   return trimmed.length <= limit ? trimmed : `${trimmed.slice(0, limit)}\u2026`;
 }
 function defaultWriteTempScript(name, content) {
-  const dir = fs8.mkdtempSync(path11.join(os4.tmpdir(), "jimeng-install-"));
-  const file = path11.join(dir, name);
-  fs8.writeFileSync(file, content, "utf8");
+  const dir = fs5.mkdtempSync(path8.join(os3.tmpdir(), "jimeng-install-"));
+  const file = path8.join(dir, name);
+  fs5.writeFileSync(file, content, "utf8");
   return {
     file,
     cleanup: () => {
       try {
-        fs8.rmSync(dir, { recursive: true, force: true });
+        fs5.rmSync(dir, { recursive: true, force: true });
       } catch {
       }
     }
@@ -3477,7 +2127,7 @@ ${result.stderr}`);
     const novel = await installNovel();
     const after = locate();
     if (after.novel !== void 0) {
-      deps.log("\u5373\u68A6 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path11.basename(after.novel) });
+      deps.log("\u5373\u68A6 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path8.basename(after.novel) });
       lastInstall = { at: now(), ok: true, message: "" };
       return { ok: true, cliPath: after.novel };
     }
@@ -3587,7 +2237,7 @@ ${result.stderr}`);
   async function doLogin(cliPath, restart) {
     deps.log(
       restart ? "\u5373\u68A6\u6388\u6743\u8FC7\u671F\uFF0C\u91CD\u65B0\u53D1\u8D77\u6D4F\u89C8\u5668\u6388\u6743\uFF08--restart\uFF09" : "\u5373\u68A6\u6CA1\u767B\u5F55\uFF0C\u81EA\u52A8\u53D1\u8D77\u6D4F\u89C8\u5668\u6388\u6743\uFF08\u9700\u8981\u7528\u6237\u70B9\u94FE\u63A5\uFF09",
-      { path: path11.basename(cliPath) }
+      { path: path8.basename(cliPath) }
     );
     const args = [cliPath, "login", "--non-interactive", ...restart ? ["--restart"] : [], "-j"];
     const result = await deps.run(args, { env: {}, timeoutMs: loginTimeout });
@@ -3682,7 +2332,7 @@ ${result.stderr}`);
     }
     const after = locate();
     if (after !== void 0) {
-      deps.log("\u5C0F\u4E91\u96C0 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path11.basename(after) });
+      deps.log("\u5C0F\u4E91\u96C0 CLI \u81EA\u52A8\u5B89\u88C5\u5B8C\u6210", { path: path8.basename(after) });
       lastInstall = { at: now(), ok: true, message: "" };
       return { ok: true, cliPath: after };
     }
@@ -3726,16 +2376,16 @@ ${result.stderr}`);
 }
 
 // src/xyq/config.ts
-import fs9 from "node:fs";
-import path13 from "node:path";
+import fs6 from "node:fs";
+import path10 from "node:path";
 
 // src/paths.ts
-import path12 from "node:path";
+import path9 from "node:path";
 function resolveDshHome(env = process.env) {
   const explicit = (env.DSH_HOME ?? "").trim();
   if (explicit !== "") return explicit;
   const home = (env.USERPROFILE ?? env.HOME ?? "").trim();
-  return home === "" ? "" : path12.join(home, ".dsh");
+  return home === "" ? "" : path9.join(home, ".dsh");
 }
 
 // src/xyq/config.ts
@@ -3752,7 +2402,7 @@ var DEFAULTS = {
   canvasMaxCredits: 50
 };
 function resolveXyqConfigFile(dshHome = resolveDshHome(process.env)) {
-  return path13.join(dshHome, "storages", "dsh-remote-dafeiyu", "xyq.json");
+  return path10.join(dshHome, "storages", "dsh-remote-dafeiyu", "xyq.json");
 }
 function clampInt2(value, min, max, fallback) {
   const num2 = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
@@ -3782,7 +2432,7 @@ function normalizeXyqConfig(raw) {
 }
 function readXyqConfig(file) {
   try {
-    return normalizeXyqConfig(JSON.parse(fs9.readFileSync(file, "utf8")));
+    return normalizeXyqConfig(JSON.parse(fs6.readFileSync(file, "utf8")));
   } catch {
     return { ...DEFAULTS, budget: { ...DEFAULTS.budget } };
   }
@@ -3790,11 +2440,11 @@ function readXyqConfig(file) {
 function writeXyqConfig(file, patch) {
   const next = normalizeXyqConfig({ ...readXyqConfig(file), ...patch });
   try {
-    fs9.mkdirSync(path13.dirname(file), { recursive: true });
+    fs6.mkdirSync(path10.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs9.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}
+    fs6.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}
 `, "utf8");
-    fs9.renameSync(tmp, file);
+    fs6.renameSync(tmp, file);
   } catch {
   }
   return next;
@@ -3843,14 +2493,14 @@ function unavailableMessage(probe) {
 // src/xyq/service.ts
 function absoluteDir(value) {
   const raw = value === void 0 || value.trim() === "" ? "xyq_output" : value;
-  return path14.isAbsolute(raw) ? raw : path14.resolve(raw);
+  return path11.isAbsolute(raw) ? raw : path11.resolve(raw);
 }
 function absoluteArtifact(file, outDir) {
-  if (path14.isAbsolute(file)) return file;
-  const byOutDir = path14.resolve(outDir, file);
-  if (fs10.existsSync(byOutDir)) return byOutDir;
-  const byCwd = path14.resolve(file);
-  if (fs10.existsSync(byCwd)) return byCwd;
+  if (path11.isAbsolute(file)) return file;
+  const byOutDir = path11.resolve(outDir, file);
+  if (fs7.existsSync(byOutDir)) return byOutDir;
+  const byCwd = path11.resolve(file);
+  if (fs7.existsSync(byCwd)) return byCwd;
   return byOutDir;
 }
 function parseJson(text) {
@@ -4503,8 +3153,8 @@ function xyqGenerateHandler(deps) {
       const model = typeof body.model === "string" ? body.model.trim() : "";
       if (prompt === "" || model === "") return json2(response, 400, { ok: false, error: "prompt \u4E0E model \u5FC5\u586B" });
       try {
-        const { mkdirSync: mkdirSync3 } = await import("node:fs");
-        mkdirSync3(deps.outDir, { recursive: true });
+        const { mkdirSync: mkdirSync2 } = await import("node:fs");
+        mkdirSync2(deps.outDir, { recursive: true });
       } catch {
       }
       const sessionKey = typeof body.sessionKey === "string" && body.sessionKey !== "" ? body.sessionKey : "xyq-panel";
@@ -4583,14 +3233,14 @@ function xyqFileHandler(deps) {
     const url = new URL(request.url ?? "/", "http://localhost");
     const target = (url.searchParams.get("path") ?? "").trim();
     if (target === "") return json2(response, 400, { ok: false, error: "\u7F3A\u5C11 path" });
-    const path23 = await import("node:path");
-    const fs16 = await import("node:fs");
-    const resolved = path23.resolve(target);
-    const root = path23.resolve(deps.outDir);
-    if (!resolved.startsWith(root + path23.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
+    const path20 = await import("node:path");
+    const fs13 = await import("node:fs");
+    const resolved = path20.resolve(target);
+    const root = path20.resolve(deps.outDir);
+    if (!resolved.startsWith(root + path20.sep)) return json2(response, 403, { ok: false, error: "path-escape" });
     try {
-      const data = fs16.readFileSync(resolved);
-      const ext = path23.extname(resolved).toLowerCase();
+      const data = fs13.readFileSync(resolved);
+      const ext = path20.extname(resolved).toLowerCase();
       const mime = ext === ".mp4" ? "video/mp4" : ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "application/octet-stream";
       response.writeHead(200, { "Content-Type": mime, "Content-Length": data.byteLength });
       if (request.method === "HEAD") response.end();
@@ -4844,7 +3494,7 @@ function xyqOpenBoneRouter(deps) {
 
 // src/xyq/skill.ts
 import { readFileSync as readFileSync3 } from "node:fs";
-import path15 from "node:path";
+import path12 from "node:path";
 var XYQ_SKILL_NAME = "dafeiyu-xyq";
 var XYQ_GUIDE_FALLBACK = [
   "# \u751F\u6210\u901A\u9053\uFF1A\u5C0F\u4E91\u96C0 vs \u5373\u68A6",
@@ -4862,7 +3512,7 @@ var cachedBody2;
 function readXyqSkillBody(assetsRoot) {
   if (cachedBody2 !== void 0) return cachedBody2;
   try {
-    cachedBody2 = stripFrontmatter2(readFileSync3(path15.join(assetsRoot, "SKILL.md"), "utf8"));
+    cachedBody2 = stripFrontmatter2(readFileSync3(path12.join(assetsRoot, "SKILL.md"), "utf8"));
   } catch {
     cachedBody2 = XYQ_GUIDE_FALLBACK;
   }
@@ -5104,8 +3754,8 @@ function xyqTools(service, deps = {}) {
 }
 
 // src/xyq/jimeng/service.ts
-import os5 from "node:os";
-import path16 from "node:path";
+import os4 from "node:os";
+import path13 from "node:path";
 function parseEnvelope(stdout) {
   const lines = stdout.split(/\r?\n/).filter((line) => line.trim() !== "");
   for (let i = lines.length - 1; i >= 0; i -= 1) {
@@ -5193,8 +3843,8 @@ function createJimengService(deps) {
   });
   const waitImage = deps.waitImageSec ?? 120;
   const waitVideo = deps.waitVideoSec ?? 300;
-  const outDir = deps.outDir ?? path16.join(os5.homedir(), "jimeng-output");
-  const withSeparator = (dir) => dir.endsWith("/") || dir.endsWith("\\") ? dir : `${dir}${path16.sep}`;
+  const outDir = deps.outDir ?? path13.join(os4.homedir(), "jimeng-output");
+  const withSeparator = (dir) => dir.endsWith("/") || dir.endsWith("\\") ? dir : `${dir}${path13.sep}`;
   async function probe() {
     const paths = locate();
     if (paths.novel === void 0) {
@@ -5375,16 +4025,16 @@ ${result.stderr}`;
 }
 
 // src/xyq/canvas/cli.ts
-import fs11 from "node:fs";
+import fs8 from "node:fs";
 function locateCanvasCli(deps = {}) {
   const env = deps.env ?? process.env;
   const explicit = (env.DREAMINA_CANVAS_CLI ?? "").trim();
-  if (explicit !== "" && (deps.exists ? deps.exists(explicit) : fs11.existsSync(explicit))) return explicit;
+  if (explicit !== "" && (deps.exists ? deps.exists(explicit) : fs8.existsSync(explicit))) return explicit;
   return locateJimengCli(deps).canvas;
 }
 function defaultExists(file) {
   try {
-    return fs11.statSync(file).isFile();
+    return fs8.statSync(file).isFile();
   } catch {
     return false;
   }
@@ -5459,9 +4109,9 @@ ${result.stderr}`;
 }
 
 // src/xyq/canvas/service.ts
-import fs12 from "node:fs";
-import os6 from "node:os";
-import path17 from "node:path";
+import fs9 from "node:fs";
+import os5 from "node:os";
+import path14 from "node:path";
 function asRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
 }
@@ -5480,9 +4130,9 @@ function createCanvasService(deps) {
   const waitMs = deps.loginWaitMs ?? 12e4;
   async function downloadResources(canvasId, resourceIds) {
     if (resourceIds.length === 0) return { ok: false, message: "download \u9700\u8981 resourceIds\uFF08\u6765\u81EA node-run / node-show\uFF09" };
-    const dir = deps.outDir ?? path17.join(os6.homedir(), "jimeng-output");
+    const dir = deps.outDir ?? path14.join(os5.homedir(), "jimeng-output");
     try {
-      fs12.mkdirSync(dir, { recursive: true });
+      fs9.mkdirSync(dir, { recursive: true });
     } catch {
     }
     const paths = [];
@@ -6013,11 +4663,11 @@ function canvasTools(service, deps = {}) {
 }
 
 // src/xyq/tripo/service.ts
-import path19 from "node:path";
+import path16 from "node:path";
 
 // src/xyq/tripo/cli.ts
-import fs13 from "node:fs";
-import path18 from "node:path";
+import fs10 from "node:fs";
+import path15 from "node:path";
 var TRIPO_INSTALL_HINT = "npm i -g tripo-cli\uFF08\u9700\u8981 Node.js \u2265 20\uFF09\uFF1B\u88C5\u597D\u540E\u8FD0\u884C tripo login --region cn \u6388\u6743";
 var TRIPO_LOGIN_HINT = "\u5728\u7EC8\u7AEF\u8DD1 tripo login --region cn\uFF08\u56FD\u5185\u7AD9 developers.tripo3d.com\uFF1B\u6D77\u5916\u7AD9\u7528 --region ov\uFF09\uFF0C\u6D4F\u89C8\u5668\u91CC\u6838\u5BF9\u9A8C\u8BC1\u7801\u5E76\u70B9\u300C\u6388\u6743\u300D";
 function locateTripoCli(deps = {}) {
@@ -6025,7 +4675,7 @@ function locateTripoCli(deps = {}) {
   const platform = deps.platform ?? process.platform;
   const exists = deps.exists ?? ((file) => {
     try {
-      return fs13.statSync(file).isFile();
+      return fs10.statSync(file).isFile();
     } catch {
       return false;
     }
@@ -6034,10 +4684,10 @@ function locateTripoCli(deps = {}) {
   const candidates = [];
   const fromEnv = (env.TRIPO_CLI_PATH ?? "").trim();
   if (fromEnv !== "") candidates.push(fromEnv);
-  for (const dir of String(env.PATH ?? env.Path ?? "").split(path18.delimiter)) {
+  for (const dir of String(env.PATH ?? env.Path ?? "").split(path15.delimiter)) {
     const one = dir.trim().replace(/^"|"$/g, "");
     if (one === "") continue;
-    for (const name of names) candidates.push(path18.join(one, name));
+    for (const name of names) candidates.push(path15.join(one, name));
   }
   for (const candidate of candidates) {
     if (candidate !== "" && exists(candidate)) return candidate;
@@ -6131,9 +4781,9 @@ function pickString(node, keys, depth = 0) {
 }
 function createTripoService(deps) {
   const locate = deps.locate ?? (() => locateTripoCli());
-  const outDir = deps.outDir ?? path19.join(process.env.USERPROFILE ?? process.env.HOME ?? ".", ".dsh", "storages", "dsh-remote-dafeiyu", "tripo-output");
+  const outDir = deps.outDir ?? path16.join(process.env.USERPROFILE ?? process.env.HOME ?? ".", ".dsh", "storages", "dsh-remote-dafeiyu", "tripo-output");
   const generateTimeoutMs = deps.generateTimeoutMs ?? 20 * 6e4;
-  const absolute = (file) => path19.isAbsolute(file) ? file : path19.resolve(file);
+  const absolute = (file) => path16.isAbsolute(file) ? file : path16.resolve(file);
   async function call(args, timeoutMs) {
     const cli = locate();
     if (cli === void 0) return { ok: false, message: `\u6CA1\u627E\u5230 tripo \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${TRIPO_INSTALL_HINT}` };
@@ -6157,7 +4807,7 @@ function createTripoService(deps) {
     };
   }
   function commonArgs(input) {
-    const out = path19.isAbsolute(outDir) ? outDir : path19.resolve(outDir);
+    const out = path16.isAbsolute(outDir) ? outDir : path16.resolve(outDir);
     const params = (input.params ?? []).map((row) => `--param ${row.key}=${row.value}`);
     return [
       ...input.model === void 0 || input.model.trim() === "" ? [] : ["--model", input.model.trim()],
@@ -6217,14 +4867,14 @@ function createTripoService(deps) {
     async process(input) {
       const step = input.step.trim();
       if (step === "") return { ok: false, message: "step \u4E0D\u80FD\u4E3A\u7A7A\uFF08texture / rig / animate / decimate / convert / segment\uFF09" };
-      const out = path19.isAbsolute(input.outDir ?? outDir) ? input.outDir ?? outDir : path19.resolve(input.outDir ?? outDir);
+      const out = path16.isAbsolute(input.outDir ?? outDir) ? input.outDir ?? outDir : path16.resolve(input.outDir ?? outDir);
       const params = (input.params ?? []).map((row) => `--param ${row.key}=${row.value}`);
       const group = step === "rig" || step === "animate" || step === "retarget" ? "anim" : step === "decimate" || step === "uv" || step === "complete" || step === "segment" ? "mesh" : "model";
       return await call([group, step, input.input, ...params, "--json", "--no-open", "--yes", "-o", out], generateTimeoutMs);
     },
     async task(id, options = {}) {
       return await call(
-        ["task", "get", id, ...options.download === true ? ["--download", "-o", path19.resolve(options.outDir ?? outDir)] : [], "--json", "--no-open"],
+        ["task", "get", id, ...options.download === true ? ["--download", "-o", path16.resolve(options.outDir ?? outDir)] : [], "--json", "--no-open"],
         3e5
       );
     },
@@ -6242,7 +4892,7 @@ function createTripoService(deps) {
   };
 }
 function defaultTripoOutDir(dshHome) {
-  return path19.join(dshHome, "storages", "dsh-remote-dafeiyu", "tripo-output");
+  return path16.join(dshHome, "storages", "dsh-remote-dafeiyu", "tripo-output");
 }
 
 // src/xyq/tripo/tools.ts
@@ -6428,19 +5078,19 @@ function tripoTools(deps = {}) {
 }
 
 // src/xyq/openbone/service.ts
-import fs15 from "node:fs";
-import path21 from "node:path";
+import fs12 from "node:fs";
+import path18 from "node:path";
 
 // src/xyq/openbone/cli.ts
-import fs14 from "node:fs";
-import path20 from "node:path";
+import fs11 from "node:fs";
+import path17 from "node:path";
 var OPENBONE_INSTALL_HINT = "npm i -g @openbone/cli\uFF08\u9700\u8981 Node.js \u2265 20\uFF09";
 function locateOpenBoneCli(deps = {}) {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
   const exists = deps.exists ?? ((file) => {
     try {
-      return fs14.statSync(file).isFile();
+      return fs11.statSync(file).isFile();
     } catch {
       return false;
     }
@@ -6449,10 +5099,10 @@ function locateOpenBoneCli(deps = {}) {
   const candidates = [];
   const fromEnv = (env.OPENBONE_CLI_PATH ?? "").trim();
   if (fromEnv !== "") candidates.push(fromEnv);
-  for (const dir of String(env.PATH ?? env.Path ?? "").split(path20.delimiter)) {
+  for (const dir of String(env.PATH ?? env.Path ?? "").split(path17.delimiter)) {
     const one = dir.trim().replace(/^"|"$/g, "");
     if (one === "") continue;
-    for (const name of names) candidates.push(path20.join(one, name));
+    for (const name of names) candidates.push(path17.join(one, name));
   }
   for (const candidate of candidates) {
     if (candidate !== "" && exists(candidate)) return candidate;
@@ -6504,10 +5154,10 @@ var ALLOWED_FORMATS = /* @__PURE__ */ new Set([
 ]);
 var INPUT_EXT = /\.(obone|json|skel|atlas|png|jpe?g|webp)$/i;
 function createOpenBoneService(deps) {
-  const outDir = path21.isAbsolute(deps.outDir) ? deps.outDir : path21.resolve(deps.outDir);
+  const outDir = path18.isAbsolute(deps.outDir) ? deps.outDir : path18.resolve(deps.outDir);
   const timeoutMs = deps.timeoutMs ?? 6e5;
   const locate = deps.locate ?? (() => locateOpenBoneCli());
-  const abs = (p) => path21.isAbsolute(p) ? p : path21.resolve(p);
+  const abs = (p) => path18.isAbsolute(p) ? p : path18.resolve(p);
   async function call(args, ms = timeoutMs, cwd) {
     const cli = locate();
     if (cli === void 0) return { ok: false, message: `\u6CA1\u627E\u5230 openbone \u547D\u4EE4\u3002\u5B89\u88C5\uFF1A${OPENBONE_INSTALL_HINT}` };
@@ -6516,7 +5166,7 @@ function createOpenBoneService(deps) {
   }
   function toResult(result) {
     if (result.code !== 0) return { ok: false, message: openboneError(result) };
-    const files = wrotePaths(result.stdout).map((one) => path21.isAbsolute(one) ? one : path21.resolve(one));
+    const files = wrotePaths(result.stdout).map((one) => path18.isAbsolute(one) ? one : path18.resolve(one));
     const text = String(result.stdout ?? "").trim();
     return { ok: true, ...files.length === 0 ? {} : { files }, ...text === "" ? {} : { text } };
   }
@@ -6524,14 +5174,14 @@ function createOpenBoneService(deps) {
     const one = String(input ?? "").trim();
     if (one === "") return "\u8F93\u5165\u8DEF\u5F84\u4E0D\u80FD\u4E3A\u7A7A";
     const target = abs(one);
-    if (!INPUT_EXT.test(target)) return `\u53EA\u63A5\u53D7 .obone/.json/.skel/.atlas/\u56FE\u7247\uFF0C\u6536\u5230\u7684\u662F\u300C${path21.basename(target)}\u300D`;
-    if (!/[*?[]/.test(target) && !fs15.existsSync(target)) return `\u627E\u4E0D\u5230\u6587\u4EF6\uFF1A${target}`;
+    if (!INPUT_EXT.test(target)) return `\u53EA\u63A5\u53D7 .obone/.json/.skel/.atlas/\u56FE\u7247\uFF0C\u6536\u5230\u7684\u662F\u300C${path18.basename(target)}\u300D`;
+    if (!/[*?[]/.test(target) && !fs12.existsSync(target)) return `\u627E\u4E0D\u5230\u6587\u4EF6\uFF1A${target}`;
     return void 0;
   }
   const needDir = (name) => {
     const sub = String(name ?? "").trim() === "" ? `ob-${Date.now().toString(36)}` : String(name).trim().replace(/[\\/:*?"<>|]/g, "_");
-    const target = path21.join(outDir, sub);
-    fs15.mkdirSync(target, { recursive: true });
+    const target = path18.join(outDir, sub);
+    fs12.mkdirSync(target, { recursive: true });
     return target;
   };
   return {
@@ -6563,7 +5213,7 @@ function createOpenBoneService(deps) {
       const bad = checkInput(input.input);
       if (bad !== void 0) return { ok: false, message: bad };
       const dir = needDir();
-      const outFile = path21.join(dir, String(input.outName ?? "frame.png").replace(/[\\/:*?"<>|]/g, "_"));
+      const outFile = path18.join(dir, String(input.outName ?? "frame.png").replace(/[\\/:*?"<>|]/g, "_"));
       const args = ["render", abs(input.input)];
       if (input.animation !== void 0 && input.animation.trim() !== "") args.push("--animation", input.animation.trim());
       if (input.time !== void 0 && Number.isFinite(input.time)) args.push("--time", String(input.time));
@@ -6572,7 +5222,7 @@ function createOpenBoneService(deps) {
       if (input.boundingBoxes === true) args.push("--bounding-boxes");
       args.push("--out", outFile);
       const result = await call(args, timeoutMs);
-      if (result.ok === true) return { ...result, files: fs15.existsSync(outFile) ? [outFile] : result.files };
+      if (result.ok === true) return { ...result, files: fs12.existsSync(outFile) ? [outFile] : result.files };
       return result;
     },
     /** 导出（15 种格式）。 */
@@ -6602,13 +5252,13 @@ function createOpenBoneService(deps) {
       const bad = checkInput(input.input);
       if (bad !== void 0) return { ok: false, message: bad };
       const dir = needDir();
-      const base = path21.basename(input.input, path21.extname(input.input));
-      const outFile = path21.join(dir, String(input.outName ?? `${base}.obone`).replace(/[\\/:*?"<>|]/g, "_"));
+      const base = path18.basename(input.input, path18.extname(input.input));
+      const outFile = path18.join(dir, String(input.outName ?? `${base}.obone`).replace(/[\\/:*?"<>|]/g, "_"));
       const args = ["import", abs(input.input), "--out", outFile];
       if (input.atlas !== void 0 && input.atlas.trim() !== "") args.push("--atlas", abs(input.atlas.trim()));
       if (input.images !== void 0 && input.images.trim() !== "") args.push("--images", abs(input.images.trim()));
       const result = await call(args, timeoutMs);
-      if (result.ok === true) return { ...result, files: fs15.existsSync(outFile) ? [outFile] : result.files };
+      if (result.ok === true) return { ...result, files: fs12.existsSync(outFile) ? [outFile] : result.files };
       return result;
     },
     /** 自动绑骨：把分散的图片部件装成带骨骼的角色。 */
@@ -6616,13 +5266,13 @@ function createOpenBoneService(deps) {
       const bad = checkInput(input.input);
       if (bad !== void 0) return { ok: false, message: bad };
       const dir = needDir();
-      const outFile = path21.join(dir, String(input.outName ?? "rigged.obone").replace(/[\\/:*?"<>|]/g, "_"));
+      const outFile = path18.join(dir, String(input.outName ?? "rigged.obone").replace(/[\\/:*?"<>|]/g, "_"));
       const args = ["autorig", abs(input.input), "--out", outFile];
       if (input.slots !== void 0 && input.slots.trim() !== "") args.push("--slots", input.slots.trim());
       if (input.noIk === true) args.push("--no-ik");
       if (input.dryRun === true) args.push("--dry-run");
       const result = await call(args, timeoutMs);
-      if (result.ok === true && fs15.existsSync(outFile)) return { ...result, files: [outFile] };
+      if (result.ok === true && fs12.existsSync(outFile)) return { ...result, files: [outFile] };
       return result;
     }
   };
@@ -6631,19 +5281,19 @@ function collectFiles2(dir, acc = [], depth = 0) {
   if (depth > 3) return acc;
   let rows = [];
   try {
-    rows = fs15.readdirSync(dir, { withFileTypes: true });
+    rows = fs12.readdirSync(dir, { withFileTypes: true });
   } catch {
     return acc;
   }
   for (const row of rows) {
-    const full = path21.join(dir, row.name);
+    const full = path18.join(dir, row.name);
     if (row.isDirectory()) collectFiles2(full, acc, depth + 1);
     else if (row.isFile()) acc.push(full);
   }
   return acc;
 }
 function defaultOpenBoneOutDir(dshHome) {
-  return path21.join(dshHome, "storages", "dsh-remote-dafeiyu", "openbone-output");
+  return path18.join(dshHome, "storages", "dsh-remote-dafeiyu", "openbone-output");
 }
 
 // src/xyq/openbone/tools.ts
@@ -6895,20 +5545,20 @@ function startXyq(ctx, deps) {
   const probe = {};
   const packageRoot2 = (() => {
     try {
-      return path22.resolve(path22.dirname(fileURLToPath2(import.meta.url)), "..", "..");
+      return path19.resolve(path19.dirname(fileURLToPath2(import.meta.url)), "..", "..");
     } catch {
       return process.cwd();
     }
   })();
-  const skillAssetsRoot = path22.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
+  const skillAssetsRoot = path19.join(packageRoot2, "assets", "skills", XYQ_SKILL_NAME);
   const run = deps.run ?? defaultCliRunner;
   const resolveCli = deps.resolveCli ?? (() => resolveCliPath(run, { log: (message, fields) => deps.log(message, fields) }));
   const configFile = resolveXyqConfigFile(deps.dshHome);
-  const outDir = path22.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
+  const outDir = path19.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "xyq-output");
   const jimengChannel = deps.jimengChannel ?? createJimengService({
     run,
     log: deps.log,
-    outDir: deps.jimengOutDir ?? path22.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
+    outDir: deps.jimengOutDir ?? path19.join(deps.dshHome, "storages", "dsh-remote-dafeiyu", "jimeng-output"),
     ...deps.jimengLocateDeps === void 0 ? {} : { locateDeps: deps.jimengLocateDeps }
   });
   const tripoChannel = createTripoService({
@@ -6967,8 +5617,8 @@ function startXyq(ctx, deps) {
         // 0.17.0 OpenBone 2D 骨骼动画
         [XYQ_OPENBONE_ROUTE, xyqOpenBoneRouter(routeDeps)]
       ];
-      for (const [path23, handler] of registers) {
-        disposers.push(web.register({ kind: "exact", path: path23, auth: "anonymous", handler }));
+      for (const [path20, handler] of registers) {
+        disposers.push(web.register({ kind: "exact", path: path20, auth: "anonymous", handler }));
       }
       unregister = () => {
         for (const dispose of disposers.splice(0)) dispose();

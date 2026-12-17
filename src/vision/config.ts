@@ -16,9 +16,8 @@
 /**
  * 协议。`auto` 按 apiBase 猜，猜错时用户可在设置页手动指定。
  *
- * `web-doubao` / `web-gemini`（0.1.3 新增）不是 HTTP 协议：它们**不用 key**，
- * 而是拿本机浏览器里已登录的网页版去识图（见 `web/`）。这两者不吃 `apiBase` / `apiKey`，
- * 只吃 `webHeadless`。
+ * 2026-12-17：网页版（白嫖豆包 / Gemini）整块迁去「肥鱼搜索」；
+ * 识图只保留外挂模型这几条 HTTP 协议（DeepSeek 自己也能看图，不再走网页版识图）。
  */
 export type VisionProtocol =
   | 'auto'
@@ -27,20 +26,6 @@ export type VisionProtocol =
   | 'anthropic'
   | 'gemini'
   | 'custom'
-  | 'web-doubao'
-  | 'web-gemini'
-
-/** 走浏览器（网页版）的协议。 */
-export type WebVisionProtocol = 'web-doubao' | 'web-gemini'
-
-export function isWebProtocol(protocol: VisionProtocol): protocol is WebVisionProtocol {
-  return protocol === 'web-doubao' || protocol === 'web-gemini'
-}
-
-/** 网页版协议 → 站点 id。 */
-export function webSiteOf(protocol: WebVisionProtocol): 'doubao' | 'gemini' {
-  return protocol === 'web-doubao' ? 'doubao' : 'gemini'
-}
 
 export interface VisionConfig {
   /** 总开关。关掉时：不注册工具、不注入提示词段、路由只读配置。 */
@@ -57,37 +42,7 @@ export interface VisionConfig {
   requestTemplate: string
   /** 仅 `custom`：从响应 JSON 取文本的点号路径，如 `choices.0.message.content`。 */
   responsePath: string
-  /**
-   * 仅网页版（免 key）：识图时用不用无头浏览器。
-   * 默认 true。个别网络/风控环境下网页版会要求有头窗口，那时改成 false（会弹出真窗口）。
-   */
-  webHeadless: boolean
-  /**
-   * 仅网页版：在哪个「项目」里发起会话（豆包有项目功能，留空=不指定）。
-   * 目的：让识图会话自动归到某个项目下，不污染「最近」列表。
-   */
-  webProject: string
-  /**
-   * 「白嫖豆包」：打开后识图走**本机浏览器里已登录的网页版**，不需要 API Key。
-   *
-   * 这是设置页的主开关（0.1.5 起）；`protocol` 只负责 API 那一路。
-   * 兼容旧配置：`protocol` 是 `web-*` 的会被规整成 `freeDoubao: true` + 对应 `webSite`。
-   */
-  freeDoubao: boolean
-  /** 网页版走哪个站点（默认豆包；Gemini 目前站点侧不稳定）。 */
-  webSite: WebSiteKey
-  /**
-   * 识图模式：
-   * - `single`：只用一路（白嫖开着就是网页版，关着就是 API）；
-   * - `composite`：网页版与 API **都跑**，两边结果合并（一路失败不影响另一路）。
-   */
-  mode: VisionMode
 }
-
-/** 网页版站点。 */
-export type WebSiteKey = 'doubao' | 'gemini'
-/** 识图模式。 */
-export type VisionMode = 'single' | 'composite'
 
 export const DEFAULT_VISION_PROMPT =
   '你是一名专业的图像识别助手。请仔细观察用户提供的图片，用中文给出详细、结构化的描述：' +
@@ -105,11 +60,6 @@ export const DEFAULT_VISION_CONFIG: VisionConfig = {
   timeoutMs: 60_000,
   requestTemplate: '',
   responsePath: '',
-  webHeadless: true,
-  webProject: '',
-  freeDoubao: false,
-  webSite: 'doubao',
-  mode: 'single',
 }
 
 /** 设置页看到的配置：key 打码。 */
@@ -136,11 +86,6 @@ export function toView(config: VisionConfig): VisionConfigView {
     timeoutMs: config.timeoutMs,
     requestTemplate: config.requestTemplate,
     responsePath: config.responsePath,
-    webHeadless: config.webHeadless,
-    webProject: config.webProject,
-    freeDoubao: config.freeDoubao,
-    webSite: config.webSite,
-    mode: config.mode,
     apiKeySet: config.apiKey !== '',
     apiKeyHint: redactKey(config.apiKey),
   }
@@ -153,8 +98,6 @@ const PROTOCOLS: readonly VisionProtocol[] = [
   'anthropic',
   'gemini',
   'custom',
-  'web-doubao',
-  'web-gemini',
 ]
 
 function cleanString(value: unknown, fallback: string, max: number): string {
@@ -166,18 +109,11 @@ function cleanString(value: unknown, fallback: string, max: number): string {
 /** 把设置页/配置文件来的脏对象规整成合法配置。**不抛**：坏值各自回落默认。 */
 export function normalizeVisionConfig(input: unknown, base: VisionConfig = DEFAULT_VISION_CONFIG): VisionConfig {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
-  let protocol = typeof raw.protocol === 'string' && (PROTOCOLS as readonly string[]).includes(raw.protocol)
+  // 2026-12-17：网页版字段（freeDoubao/webSite/webHeadless/webProject/mode）与 web-* 协议已撤走，
+  // 旧配置里残留的 web-* protocol 规整回 'auto'（HTML 形态的识图不再存在）。
+  const protocol = typeof raw.protocol === 'string' && (PROTOCOLS as readonly string[]).includes(raw.protocol)
     ? (raw.protocol as VisionProtocol)
     : base.protocol
-  let freeDoubao = typeof raw.freeDoubao === 'boolean' ? raw.freeDoubao : base.freeDoubao
-  let webSite: WebSiteKey = raw.webSite === 'gemini' || raw.webSite === 'doubao' ? raw.webSite : base.webSite
-
-  // 旧配置迁移（0.1.3/0.1.4 把「网页版」写在 protocol 里）：挪到 freeDoubao + webSite，protocol 回到 auto
-  if (isWebProtocol(protocol)) {
-    freeDoubao = true
-    webSite = webSiteOf(protocol)
-    protocol = 'auto'
-  }
 
   const timeout = typeof raw.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs)
     ? Math.min(Math.max(Math.round(raw.timeoutMs), 5_000), 300_000)
@@ -192,28 +128,11 @@ export function normalizeVisionConfig(input: unknown, base: VisionConfig = DEFAU
     timeoutMs: timeout,
     requestTemplate: cleanString(raw.requestTemplate, base.requestTemplate, 8_000),
     responsePath: cleanString(raw.responsePath, base.responsePath, 200),
-    webHeadless: typeof raw.webHeadless === 'boolean' ? raw.webHeadless : base.webHeadless,
-    webProject: cleanString(raw.webProject, base.webProject, 100),
-    freeDoubao,
-    webSite,
-    mode: raw.mode === 'composite' ? 'composite' : raw.mode === 'single' ? 'single' : base.mode,
   }
 }
 
-/**
- * 这次识图要跑哪几路。
- *
- * - 白嫖关着 → 只跑 API；
- * - 白嫖开着 + 单一 → 只跑网页版；
- * - 白嫖开着 + 复合 → 两路都跑（**网页版与 API 并行**，各自独立，一路失败不影响另一路）。
- */
-export function planRecognition(config: VisionConfig): { webSite: WebSiteKey | null; api: boolean } {
-  if (!config.freeDoubao) return { webSite: null, api: true }
-  return { webSite: config.webSite, api: config.mode === 'composite' }
-}
-
-// ── 按 apiBase 猜协议（与 dsh-vision 同一套判据；网页版协议不参与猜）────────
-export function detectProtocol(apiBase: string): Exclude<VisionProtocol, 'auto' | 'custom' | WebVisionProtocol> {
+// ── 按 apiBase 猜协议（与 dsh-vision 同一套判据）────────
+export function detectProtocol(apiBase: string): Exclude<VisionProtocol, 'auto' | 'custom'> {
   const lower = String(apiBase ?? '').toLowerCase()
   if (lower.includes('anthropic')) return 'anthropic'
   if (lower.includes('generativelanguage') || lower.includes('googleapis') || lower.includes('gemini')) return 'gemini'

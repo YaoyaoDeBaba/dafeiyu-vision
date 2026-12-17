@@ -15,7 +15,6 @@
 import { readFile } from 'node:fs/promises'
 import type { VisionService } from './service.js'
 import { VisionError } from './protocols.js'
-import { SITES, type WebSiteId } from './web/index.js'
 import { runStructuredRecognition } from './recognize-json.js'
 import { DETAILS, MODES, type VisionDetail, type VisionMode } from './structured.js'
 
@@ -75,7 +74,7 @@ export function buildVisionTools(service: VisionService, deps: VisionToolsDeps):
         '默认返回**结构化 JSON**（元素清单 + 原图像素框 + 格子号，带内容寻址缓存）；要老式纯文本描述就传 format:"text"。' +
         '用于看截图、照片、图表、UI、报错截图；text 档含逐字转录。' +
         '传 image_path（绝对路径）；prompt 可选，用于本次临时指令（例如"只抄报错那几行"），不传用设置页的默认识图提示词。' +
-        '网页版那一路单次 10~25 秒；图片上限 20MB。' +
+        '图片上限 20MB。' +
         '不要用它回答"用户已经贴图给你"的场景——那种情况你收到的是「【图片识别】」开头的文本，直接用即可。',
       parameters: {
         type: 'object',
@@ -158,119 +157,24 @@ export function buildVisionTools(service: VisionService, deps: VisionToolsDeps):
     }),
 
     stringTool({
-      name: 'web_image_gen',
-      description:
-        '用**本机浏览器里已登录的网页版豆包**生成图片（白嫖，不花 API key）：切到「图像生成」→ 发提示词 → 把出的图下载到本地。' +
-        'prompt 是画面描述（中文/英文都行，越具体越好：主体、风格、构图、背景、是否要文字）；' +
-        'count 想要几张（默认 1，上限 4）；返回本地文件绝对路径，用 ![描述](路径) 或 [描述](路径) 展示给用户。' +
-        '单次 20~90 秒；没登录会报「没有登录」，先用 vision_web_status / vision_web_login 处理。' +
-        '注意：这是**生图**，不是识图；要看图请用 recognize_image。',
-      parameters: {
-        type: 'object',
-        properties: {
-          prompt: { type: 'string', description: '画面描述（主体 + 风格 + 背景，越具体越准）' },
-          count: { type: 'number', description: '想要几张，默认 1，最多 4' },
-        },
-        required: ['prompt'],
-      },
-      timeoutMs: 240_000,
-      async execute(args) {
-        const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : ''
-        if (prompt === '') throw new Error('生图需要提示词（prompt）')
-        const count = typeof args.count === 'number' && Number.isFinite(args.count) ? Math.round(args.count) : 1
-        const result = await service.generateImage(prompt, count)
-        const ignored = ignoredKeys(args, ['prompt', 'count'])
-        const lines = result.files.map((file, index) => `${index + 1}. ${file}`)
-        const body = [
-          `已生成 ${result.files.length} 张（耗时 ${(result.elapsedMs / 1000).toFixed(1)} 秒，入口：${result.via}）：`,
-          ...lines,
-        ].join('\n')
-        return ignored.length === 0 ? body : `${body}\n（忽略未知参数：${ignored.join(', ')}）`
-      },
-    }),
-
-    stringTool({
       name: 'vision_guide',
       description:
         '返回「大肥鱼识图」的完整使用指南（与 skill `dafeiyu-vision` 同一份正文）：什么时候该调 recognize_image、' +
-        '单一/复合模式、网页版（免 key）要登录、报错怎么读。上下文里没有该 skill 时用它兜底。',
+        '结构化 JSON 各档参数、报错怎么读。上下文里没有该 skill 时用它兜底。',
       parameters: { type: 'object', properties: {} },
       timeoutMs: 15_000,
       async execute() {
         return deps.guideBody()
       },
     }),
-
-    stringTool({
-      name: 'vision_web_status',
-      description:
-        '查「网页版识图（免 key）」的登录态：豆包 / Gemini 是否已登录。识图报"没有登录"或想确认开箱状态时先调它。' +
-        'site 不给默认查两个；会起一次无头浏览器（3~8 秒）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          site: { type: 'string', enum: ['doubao', 'gemini', 'both'], description: '要查哪个站点，默认 both' },
-        },
-      },
-      timeoutMs: 90_000,
-      async execute(args) {
-        const raw = typeof args.site === 'string' ? args.site : 'both'
-        const sites: WebSiteId[] = raw === 'both' ? ['doubao', 'gemini'] : raw === 'doubao' || raw === 'gemini' ? [raw] : []
-        if (sites.length === 0) throw new Error('site 只能是 doubao / gemini / both')
-        const rows: Array<Record<string, unknown>> = []
-        for (const site of sites) {
-          try {
-            rows.push(await service.webStatus(site))
-          } catch (error) {
-            rows.push({ site, label: SITES[site].label, loggedIn: false, error: String((error as Error)?.message ?? error) })
-          }
-        }
-        const ignored = ignoredKeys(args, ['site'])
-        const summary = rows
-          .map((row) => `${row.label ?? row.site}：${row.loggedIn === true ? '已登录' : `未登录${row.error ? `（${String(row.error)}）` : ''}`}`)
-          .join('；')
-        return ignored.length === 0
-          ? `${summary}\n${JSON.stringify(rows)}`
-          : `${summary}\n${JSON.stringify(rows)}\n（忽略未知参数：${ignored.join(', ')}）`
-      },
-    }),
-
-    stringTool({
-      name: 'vision_web_login',
-      description:
-        '在用户机器上**弹出一个有头浏览器窗口**，让用户登录网页版豆包 / Gemini。' +
-        '只在确认未登录、且用户人就在电脑前时调用（窗口会抢焦点）；最多等 150 秒。' +
-        '登录态存在本机 profile 里，之后长期有效。别连着重试——用户没登完重试也是白等。',
-      parameters: {
-        type: 'object',
-        properties: {
-          site: { type: 'string', enum: ['doubao', 'gemini'], description: '要登录哪个站点' },
-        },
-        required: ['site'],
-      },
-      timeoutMs: 240_000,
-      async execute(args) {
-        const site = typeof args.site === 'string' ? args.site : ''
-        if (site !== 'doubao' && site !== 'gemini') throw new Error('site 只能是 doubao / gemini')
-        const result = await service.webLogin(site, 150_000)
-        const label = SITES[site].label
-        const ignored = ignoredKeys(args, ['site'])
-        const tail = ignored.length === 0 ? '' : `\n（忽略未知参数：${ignored.join(', ')}）`
-        return result.loggedIn
-          ? `${label} 已登录（登录态存在本机 profile，之后不用再登）。等了 ${Math.round(result.waitedMs / 1000)} 秒。${tail}`
-          : `${label} 还没登上：窗口里没检出登录态（可能用户不在、或登到一半关了窗口）。等了 ${Math.round(result.waitedMs / 1000)} 秒；可以再调一次，或让用户自己在设置页点「登录 ${label}」。${tail}`
-      },
-    }),
   ]
 }
 
 /** 供 start.ts 判断"这个工具是不是我们的"（卸载时按名字注销，如果宿主支持）。 */
+// 2026-12-17：网页版三工具（vision_web_status / vision_web_login / web_image_gen）迁去「肥鱼搜索」。
 export const VISION_TOOL_NAMES = [
   'recognize_image',
-  'web_image_gen',
   'vision_guide',
-  'vision_web_status',
-  'vision_web_login',
 ] as const
 
 /** 工具级错误的统一形状提示（有 VisionError 就原样抛，模型能读懂中文）。 */

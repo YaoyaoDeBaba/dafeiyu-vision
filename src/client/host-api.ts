@@ -26,13 +26,8 @@ export const VISION_BASE = '/api/dsh-remote-dafeiyu/vision'
  * 常量拼接，判据就没法在产物里逐字找到这条路由。
  */
 export const VISION_RECOGNIZE_ROUTE = '/api/dsh-remote-dafeiyu/vision/recognize'
-/**
- * 网页版（免 key）两条例路。同样**逐字**与宿主侧 `src/vision/routes.ts` 对齐：
- * - status：`GET ?site=doubao|gemini|both[&fresh=1]` → `{ ok, sites:[{ site, loggedIn, … }] }`
- * - login：`POST { site, waitMs? }` → 弹有头窗口等用户登录 → `{ ok, loggedIn }`
- */
-export const VISION_WEB_STATUS_ROUTE = '/api/dsh-remote-dafeiyu/vision/web/status'
-export const VISION_WEB_LOGIN_ROUTE = '/api/dsh-remote-dafeiyu/vision/web/login'
+// 2026-12-17：网页版（免 key）路由（VISION_WEB_STATUS/LOGIN）随功能迁去「肥鱼搜索」——
+// 新路径是 /api/dsh-remote-dafeiyu/websearch/web/{status,login,ask}（见主插件 websearch/web/routes.ts）。
 
 export async function callJson(path: string, body: unknown | undefined, timeoutMs = 20_000): Promise<Record<string, unknown>> {
   const init: RequestInit =

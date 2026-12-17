@@ -57,8 +57,8 @@ const GUIDANCE = [
   '## 识图能力',
   '你可以看懂图：调 `recognize_image({ image_path })` 把本地图片交给视觉能力，**默认返回结构化 JSON**（元素清单 + 原图像素框 + 格子号，带缓存）；要纯文本描述就传 `format:"text"`。',
   '用户说「看看这张图 / 这个截图 / 这报错什么意思」并给出图片路径时用它；用户已经贴图的话你收到的是「【图片识别】」开头的文本，直接用，不要声称你看到了原图。',
-  '识图走哪一路（API / 网页版免 key / 两路合并）由设置页决定；报错先看原文，完整指南见 skill `dafeiyu-vision`，或调 `vision_guide`。',
-  '排障两件套：`vision_web_status` 查网页版登录态，`vision_web_login` 弹窗让用户登录（需要人在电脑前）。',
+  '识图走外挂视觉模型（模型 / 协议 / key 在设置页「肥鱼识图」里配）；报错先看原文，完整指南见 skill `dafeiyu-vision`，或调 `vision_guide`。',
+  '网页版（白嫖豆包 / Gemini）已迁去「肥鱼搜索」，识图不再走网页版。',
 ].join('\n')
 
 /** 插件包根目录（dist/bundle/index.js → 上两级）。 */
@@ -169,7 +169,7 @@ export function startVision(
     probe.section = `threw: ${String((error as Error)?.message ?? error).slice(0, 80)}`
   }
 
-  // ── 路由（三条识图 + 两条网页版）──
+  // ── 路由（三条识图；网页版三条已迁去肥鱼搜索）──
   const tryStart = (): void => {
     if (started || stopped || !web) return
     started = true
@@ -266,8 +266,6 @@ export function startVision(
       /* 宿主可能已经先一步把 webServer 拆了 */
     }
     if (started) deps.log('识图路由已停')
-    // 网页版浏览器是子进程，卸载时必须一起收掉，否则会留孤儿窗口/端口
-    void service.dispose().catch(() => undefined)
   }
 
   return {

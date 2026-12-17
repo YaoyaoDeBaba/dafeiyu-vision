@@ -28,7 +28,7 @@
  * 同上：宿主没有任何"识图历史"接口（只有三条：config / recognize / models）。
  * 卡留着是让用户知道"这里将来会有什么"，但**不编记录**，并写清为什么没有。
  */
-import { VISION_BASE, VISION_RECOGNIZE_ROUTE, VISION_WEB_LOGIN_ROUTE, VISION_WEB_STATUS_ROUTE, callJson } from './host-api.js'
+import { VISION_BASE, VISION_RECOGNIZE_ROUTE, callJson } from './host-api.js'
 import { buildVisionPanel, fileToBase64, protocolLabel, type VisionConfigView } from './vision-panel.js'
 import {
   button,
@@ -141,18 +141,12 @@ export function buildVisionTab(deps: VisionTabDeps): (() => unknown) | undefined
       ])
     }
 
-    const web = cfg.freeDoubao === true
-    const composite = cfg.mode === 'composite'
-    const ready = web ? composite ? cfg.apiKeySet === true : true : cfg.apiKeySet === true
+    // 2026-12-17：网页版（白嫖豆包 / Gemini）迁去「肥鱼搜索」；识图只有外挂模型这一路。
+    const ready = cfg.apiKeySet === true
     const tone: TagTone = cfg.enabled !== true ? 'off' : ready ? 'ok' : 'warn'
-    const readyText = cfg.enabled !== true
-      ? '未开启'
-      : web
-        ? (composite ? (ready ? '白嫖 + API（复合）' : '复合：缺 API key') : '白嫖豆包')
-        : ready ? '已就绪' : '缺密钥'
+    const readyText = cfg.enabled !== true ? '未开启' : ready ? '已就绪' : '缺密钥'
     const rows: unknown[] = [
       kv(h, '识图来源', tag(h, readyText, tone)),
-      kv(h, '识图模式', composite ? '复合（网页 + API 合并）' : '单一（只走一路）'),
       kv(h, '外挂视觉模型', cfg.model === '' ? '（没填）' : cfg.model),
       kv(h, '协议', protocolLabel(cfg.protocol)),
     ]
@@ -170,12 +164,8 @@ export function buildVisionTab(deps: VisionTabDeps): (() => unknown) | undefined
       h('p', {
         style: hintStyle,
         children: cfg.enabled !== true
-          ? '先在下面「模型配置」里打开总开关（白嫖豆包开着就不用填 key，但要去「网页版（免 key）」里登录一次）。'
-          : web
-            ? (composite
-                ? '复合模式：每次识图网页版和外挂模型各跑一遍，结果按来源合并。'
-                : '白嫖豆包：每次识图都开本机浏览器走网页版，不花 API key。')
-            : '聊天页右下角那颗鲸鱼按钮，选图就发给这个模型。',
+          ? '先在下面「模型配置」里打开总开关并填好外挂视觉模型 / key。'
+          : '聊天页右下角那颗鲸鱼按钮，选图就发给这个模型。',
       }),
     ])
   }
@@ -286,92 +276,6 @@ export function buildVisionTab(deps: VisionTabDeps): (() => unknown) | undefined
     ])
   }
 
-  /**
-   * ⑤ 网页版（免 key）：拿本机浏览器里已登录的豆包 / Gemini 识图。
-   *
-   * 为什么单开一张卡：它跟「接口地址 + 密钥」是两套完全不同的前提（一个要 key、
-   * 一个要登录态），混在一块最容易出的错是"协议选了网页版却还在等用户填 key"。
-   */
-  function WebLoginCard(): unknown {
-    const [sites, setSites] = useS<Array<Record<string, unknown>>>([])
-    const [note, setNote] = useS<string>('正在读登录态…')
-    const [busy, setBusy] = useS<string>('')
-
-    const load = async (fresh: boolean): Promise<void> => {
-      try {
-        const result = await callJson(`${VISION_WEB_STATUS_ROUTE}?site=both${fresh ? '&fresh=1' : ''}`, undefined, 60_000)
-        if (result.ok === true && Array.isArray(result.sites)) {
-          setSites(result.sites as Array<Record<string, unknown>>)
-          const logged = (result.sites as Array<Record<string, unknown>>).filter((row) => row.loggedIn === true).length
-          setNote(`已登录 ${logged} / ${(result.sites as unknown[]).length}`)
-        } else {
-          setSites([])
-          setNote(`读取失败：${String(result.error ?? '宿主没有返回登录态')}`)
-        }
-      } catch (error) {
-        setSites([])
-        setNote(`读取失败：${String((error as Error)?.message ?? error)}`)
-      }
-    }
-
-    useEffect?.(() => {
-      void load(false)
-    }, [])
-
-    const login = async (site: string, label: string): Promise<void> => {
-      setBusy(site)
-      setNote(`已弹出 ${label} 登录窗口，请在里面完成登录（最多等 150 秒）…`)
-      try {
-        const result = await callJson(VISION_WEB_LOGIN_ROUTE, { site, waitMs: 150_000 }, 180_000)
-        if (result.loggedIn === true) {
-          setNote(`${label} 登录成功（登录态已留在本机，以后不用再登）`)
-        } else {
-          setNote(`${label} 还没登上：窗口里没检出登录态。可以再点一次，或先关掉那个窗口重来。`)
-        }
-        await load(true)
-      } catch (error) {
-        setNote(`登录失败：${String((error as Error)?.message ?? error)}`)
-      } finally {
-        setBusy('')
-      }
-    }
-
-    const rows = sites.length === 0
-      ? [h('p', { style: emptyStyle, children: note })]
-      : sites.map((row) => {
-          const site = String(row.site ?? '')
-          const label = String(row.label ?? site)
-          const loggedIn = row.loggedIn === true
-          const err = typeof row.error === 'string' && row.error !== '' ? row.error : ''
-          return item(h, [
-            itemTitle(h, label),
-            itemSub(h, loggedIn
-              ? '已登录，可以直接用来识图'
-              : err !== ''
-                ? `未登录 · ${err}`
-                /* 关键一句：插件用的是**自己的浏览器身份**，用户日常 Edge 里的登录不算（2026-11-19 用户困惑的点） */
-                : '未登录 · 插件用的是独立浏览器身份（跟你日常 Edge 不共享登录）'),
-          ], [
-            tag(h, loggedIn ? '已登录' : '未登录', loggedIn ? 'ok' : 'warn'),
-            button(h, loggedIn ? '重新登录' : `登录 ${label}`, () => void login(site, label), { disabled: busy !== '', kind: loggedIn ? undefined : 'primary' }),
-          ])
-        })
-
-    const profileDir = sites.map((row) => (typeof row.profileDir === 'string' ? row.profileDir : '')).find((value) => value !== '') ?? ''
-
-    return card(h, '网页版（免 key）', [
-      h('p', { style: notesStyle, children: '不想配 API key 就用这个：拿本机浏览器里已登录的网页版豆包 / Gemini 识图。登录一次长期有效（cookie 存在本机 profile 里，不会上传）。' }),
-      h('p', { style: hintStyle, children: '⚠️ 插件开的是**它自己的浏览器身份**（独立 profile），你在日常 Edge 里登过不算——必须在这里点「登录」登一次。' }),
-      ...rows,
-      note === '' ? null : h('p', { style: hintStyle, children: note }),
-      h('div', { style: rowStyle, children: [
-        button(h, '刷新登录态', () => void load(true), { disabled: busy !== '' }),
-      ] }),
-      profileDir === '' ? null : h('p', { style: hintStyle, children: `登录态存在：${profileDir}` }),
-      h('p', { style: hintStyle, children: '注意：网页版一次只能跑一张图（8~20 秒），偶发验证码时需要你在弹出的窗口里点一下。' }),
-    ])
-  }
-
   return function VisionTab(): unknown {
     const children: unknown[] = [h(VisionStatusCard, {})]
     /*
@@ -381,7 +285,7 @@ export function buildVisionTab(deps: VisionTabDeps): (() => unknown) | undefined
      * 组件元素会被替换成它的返回值，挂在元素上的 props 那时就没了。
      */
     if (configBlock) children.push(card(h, '模型配置', [h('div', { 'data-block': 'vision-config', children: [h(configBlock, {})] })]))
-    children.push(h(VisionTryCard, {}), h(WebLoginCard, {}), h(VisionHistoryCard, {}))
+    children.push(h(VisionTryCard, {}), h(VisionHistoryCard, {}))
     return h('div', { 'data-panel': 'vision', style: columnStyle, children })
   }
 }
