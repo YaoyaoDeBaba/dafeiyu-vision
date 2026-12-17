@@ -99,7 +99,7 @@ test('识图：六条设置页路由都声明 auth: anonymous', () => {
   }
 })
 
-test('鲸鱼做梦：十一条设置页路由都声明 auth: anonymous', () => {
+test('肥鱼做梦：十一条设置页路由都声明 auth: anonymous', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'dafeiyu-xyq-auth-'))
   const routes: RegisteredRoute[] = []
   const handle = startXyq(
@@ -146,7 +146,7 @@ test('鲸鱼做梦：十一条设置页路由都声明 auth: anonymous', () => {
         // 0.17.0 OpenBone 2D 骨骼动画（GET 状态 / POST 导出渲染）
         XYQ_OPENBONE_ROUTE,
       ],
-      '鲸鱼做梦',
+      '肥鱼做梦',
     )
   } finally {
     handle.stop()

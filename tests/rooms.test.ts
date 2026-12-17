@@ -89,7 +89,7 @@ test('房间：两间都注册了（id / label / order 与本体分栏定稿一�
   assert.ok(vision, '缺 id=vision 的房（「肥鱼识图」）')
   assert.ok(xyq, '缺 id=xyq 的房（「鲸鱼做梦」）')
   assert.equal(vision!.label, '肥鱼识图', 'tab 上的字必须是「肥鱼识图」')
-  assert.equal(xyq!.label, '鲸鱼做梦', 'tab 上的字必须是「鲸鱼做梦」（product 名改了，id 仍是 xyq）')
+  assert.equal(xyq!.label, '肥鱼做梦', 'tab 上的字必须是「肥鱼做梦」（2026-12-17 用户拍板改名，id 仍是 xyq）')
   assert.equal(vision!.order, 40)
   assert.equal(xyq!.order, 50)
   assert.equal(typeof vision!.mount, 'function')

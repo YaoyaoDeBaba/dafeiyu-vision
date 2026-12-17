@@ -61,7 +61,7 @@ interface Registerable {
     kind: 'exact'
     path: string
     /**
-     * DSH 0.3.0 起路由准入默认 `required`（没有准入 peer 就 401/503）：鲸鱼做梦的
+     * DSH 0.3.0 起路由准入默认 `required`（没有准入 peer 就 401/503）：肥鱼做梦的
      * 设置页分栏在浏览器里直取这些回环路由，所以**每条都要显式 anonymous**。
      * 防线在 handler 里（xyq/routes.ts 的 rejected()：hostIsLoopback + origin 检查）。
      */
@@ -316,7 +316,7 @@ export function startXyq(
         if (attachTools(ctx.get?.('tools', true) as { register?: (definition: Record<string, unknown>) => unknown } | undefined)) {
           if (toolPoll !== undefined) clearInterval(toolPoll)
           toolPoll = undefined
-          deps.log('鲸鱼做梦工具已注册（tools 服务晚到）', { waitedMs: waited })
+          deps.log('肥鱼做梦工具已注册（tools 服务晚到）', { waitedMs: waited })
           return
         }
         if (waited >= waitLimit) {

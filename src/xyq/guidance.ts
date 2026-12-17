@@ -1,16 +1,16 @@
 /**
  * xyq/guidance —— 生成工具的使用提示（唯一一份：注入与推送共用）。
  *
- * 产品名：**大肥鱼-鲸鱼做梦**（2026-11-25 从小云雀改名而来——它同时覆盖云雀与即梦两条通道）。
+ * 产品名：**大肥鱼-肥鱼做梦**（2026-11-25 从小云雀改名而来——它同时覆盖云雀与即梦两条通道）。
  * 底下两条通道：小云雀（xyq，默认）/ 即梦（jimeng）。提示词必须先把「怎么选通道」讲清，
  * 否则模型会拿云雀的模型名去调即梦、或者反过来。
  */
 export function xyqGuidance(freedom: string): string {
   const lines = [
-    '## 大肥鱼-鲸鱼做梦（图片 / 视频生成）',
-    '这个能力叫「大肥鱼-鲸鱼做梦」，下设两条通道，用工具参数 `channel` 选：`channel=xyq`（默认，小云雀）/ `channel=jimeng`（即梦）。',
+    '## 大肥鱼-肥鱼做梦（图片 / 视频生成）',
+    '这个能力叫「大肥鱼-肥鱼做梦」，下设两条通道，用工具参数 `channel` 选：`channel=xyq`（默认，小云雀）/ `channel=jimeng`（即梦）。',
     '工具：`generate_image`、`generate_video`、`xyq_balance`（两条通道各一段额度）、`xyq_models`（先定通道再查模型）、`xyq_guide`（本指南兜底）。',
-    '- 小云雀（xyq）：营销成片、短剧 agent 全流程、Canvas 画布工程化。Access Key 在「大肥鱼 → 鲸鱼做梦」里填，积分计费。',
+    '- 小云雀（xyq）：营销成片、短剧 agent 全流程、Canvas 画布工程化。Access Key 在「大肥鱼 → 肥鱼做梦」里填，积分计费。',
     '- 即梦（jimeng）：即梦画布与短剧创作（画布 CLI `dreamina-canvas` + 短剧 CLI `jimeng-novel`），画布/分镜/导演台类需求。积分计费，登录走**浏览器授权**（不需要 Key）。',
     '选择口径：用户点名「即梦 / Dreamina」→ jimeng；点名「小云雀 / xyq」→ xyq；没点名 → 默认 xyq，只有明确提出即梦画布、即梦短剧、Dreamina 时才切 jimeng。',
     '使用顺序：`xyq_models` 查模型（两条通道模型名不通用）→ `xyq_balance` 看额度 → 生成 → 把工具返回的**本地文件绝对路径**告诉用户。',

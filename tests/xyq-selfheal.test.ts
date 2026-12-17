@@ -220,7 +220,7 @@ test('⑤ 云雀缺 Access Key ⇒ 说清三处填哪儿（设置页 / 配置文
     assert.equal(result.ok, false)
     const message = String(result.message)
     assert.match(message, /Access Key/)
-    assert.match(message, /大肥鱼 → 鲸鱼做梦/, '要指名设置页哪一栏（产品已改名）')
+    assert.match(message, /大肥鱼 → 肥鱼做梦/, '要指名设置页哪一栏（产品已改名）')
     assert.ok(message.includes(h.configFile), '要给配置文件的绝对路径')
     assert.match(message, /XYQ_ACCESS_KEY/, '要给环境变量名')
   } finally {
@@ -452,13 +452,13 @@ test('即梦：授权过期 ⇒ 第二次调用带 --restart 并给新链接（�
 })
 
 // ---------------------------------------------------------------------------
-// 产品改名：大肥鱼-鲸鱼做梦 —— 只改人看到的名字，契约不许动
+// 产品改名：大肥鱼-肥鱼做梦 —— 只改人看到的名字，契约不许动
 // ---------------------------------------------------------------------------
 
-test('展示名：guidance / SKILL 是「大肥鱼-鲸鱼做梦」，两条通道名都在', async () => {
+test('展示名：guidance / SKILL 是「大肥鱼-肥鱼做梦」，两条通道名都在', async () => {
   const { xyqGuidance } = await import('../src/xyq/guidance.js')
   const guidance = xyqGuidance('explicit')
-  assert.match(guidance, /大肥鱼-鲸鱼做梦/)
+  assert.match(guidance, /大肥鱼-肥鱼做梦/)
   assert.match(guidance, /小云雀（xyq）/)
   assert.match(guidance, /即梦（jimeng）/)
   assert.equal(/大肥鱼-小云雀/.test(guidance), false, '旧名不许残留')
@@ -466,7 +466,7 @@ test('展示名：guidance / SKILL 是「大肥鱼-鲸鱼做梦」，两条通�
   assert.match(guidance, /install\.ps1/, '即梦安装口令要在文案里')
 
   const skill = readFileSync(path.join('assets', 'skills', 'dafeiyu-xyq', 'SKILL.md'), 'utf8')
-  assert.match(skill, /^# 大肥鱼-鲸鱼做梦/m)
+  assert.match(skill, /^# 大肥鱼-肥鱼做梦/m)
   assert.match(skill, /npx @pippit-dev\/cli@latest install/)
   assert.match(skill, /login --non-interactive/)
 })

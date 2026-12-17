@@ -434,9 +434,9 @@ test('工具：多余的参数键要显形（ignored），不许静默吞', asyn
 
 // ── 0.4.0 追加判据（review 补）────────────────────────────────────────
 
-test('产品名：manifest 的 description 写「鲸鱼做梦」，包名/工具名/通道 id 一个字不动', async () => {
+test('产品名：manifest 的 description 写「肥鱼做梦」，包名/工具名/通道 id 一个字不动', async () => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as Record<string, unknown>
-  assert.match(String(pkg.description), /鲸鱼做梦/)
+  assert.match(String(pkg.description), /肥鱼做梦/)
   assert.equal(pkg.name, 'dsh-vision-dafeiyu', '包名不许改')
   const tools = xyqTools(makeHarness().service).map((tool) => String(tool.name))
   assert.deepEqual(tools.sort(), ['generate_image', 'generate_video', 'xyq_balance', 'xyq_estimate', 'xyq_guide', 'xyq_models'], '工具名不许改')
