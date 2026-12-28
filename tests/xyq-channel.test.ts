@@ -589,6 +589,49 @@ test('jimeng.estimate：argv 拼对（credit estimate + --duration），解析 e
   assert.ok(calls[2] === undefined, '不该有第三次调用')
 })
 
+test('describe：按 channel 选 CLI；即梦用 model describe --model-id 并整理成面板字段', async () => {
+  const h = makeHarness({
+    jimeng: {
+      model: okEnvelope({
+        name: '图片模型 2.6 Pro', modelId: 'gpt_image_2_6_sunburst', type: 'image',
+        ratios: ['16:9', '1:1'], resolutions: ['1K', '2K', '4K'], defaultResolution: '2K',
+        durations: { default: 10, min: 4, max: 30 },
+      }),
+    },
+  })
+  try {
+    const image = await h.service.describe('gpt_image_2_6_sunburst', 'image', 'jimeng')
+    assert.equal(image.ok, true)
+    assert.deepEqual(image.model?.ratio, { options: ['16:9', '1:1'], default: '16:9' })
+    assert.deepEqual(image.model?.resolution, { options: ['1K', '2K', '4K'], default: '2K' })
+    assert.equal(image.model?.duration, undefined, '图片模型不需要时长下拉')
+    assert.equal(h.xyqCalls.length, 0, '即梦模型绝不能去问小云雀 CLI')
+    const call = h.jimengCalls[0]!
+    assert.deepEqual(call.slice(1, 3), ['model', 'describe'], '即梦走 model describe')
+    assert.equal(call[call.indexOf('--model-id') + 1], 'gpt_image_2_6_sunburst', '必须传模型 key')
+    assert.ok(!call.includes('--type'), '即梦 model describe 不认 --type（真机 unknown flag）')
+  } finally {
+    h.cleanup()
+  }
+
+  const h2 = makeHarness({
+    jimeng: {
+      model: okEnvelope({
+        name: '即梦 Seedance 2.6', modelId: 'Seedance_2.6', type: 'video',
+        ratios: ['16:9'], resolutions: ['720p', '1080p'], defaultResolution: '720p',
+        durations: { default: 10, min: 4, max: 30 },
+      }),
+    },
+  })
+  try {
+    const video = await h2.service.describe('Seedance_2.6', 'video', 'jimeng')
+    assert.equal(video.ok, true)
+    assert.deepEqual(video.model?.duration, { min: 4, max: 30, default: 10 })
+  } finally {
+    h2.cleanup()
+  }
+})
+
 // ── 0.12.0：threadId/runId 出参 + 绝对产物路径 ──────────────────────
 
 test('0.12.0：generate_video 回 threadId/runId（可喂 /xyq/result），files 为绝对路径', async () => {

@@ -383,7 +383,10 @@ export function mountXyqQuick(): XyqQuickHandle {
       }
       const list: ModelOption[] = []
       for (const row of Array.isArray(images.models) ? (images.models as Array<Record<string, unknown>>) : []) {
-        if (typeof row.name === 'string') list.push({ type: 'image', key: row.name, name: row.name })
+        if (typeof row.name !== 'string') continue
+        // 即梦的图片模型 key ≠ 显示名（gpt_image_2_6_sunburst / 图片模型 2.6 Pro），
+        // 提交必须带 key；小云雀图片模型只回 name（key 缺省），才回落到 name。
+        list.push({ type: 'image', key: typeof row.key === 'string' && row.key !== '' ? row.key : row.name, name: row.name })
       }
       for (const row of Array.isArray(videos.models) ? (videos.models as Array<Record<string, unknown>>) : []) {
         if (typeof row.name !== 'string') continue
@@ -453,7 +456,7 @@ export function mountXyqQuick(): XyqQuickHandle {
     if (!option) return
     setStatus('正在读取模型参数…')
     try {
-      const answer = await getJson(`${BASE}/describe?name=${encodeURIComponent(option.key)}&type=${option.type}`)
+      const answer = await getJson(`${BASE}/describe?name=${encodeURIComponent(option.key)}&type=${option.type}&channel=${mediaChannel()}`)
       if (answer.ok !== true) {
         setStatus(String(answer.message ?? '读取模型参数失败'))
         return
@@ -583,6 +586,22 @@ export function mountXyqQuick(): XyqQuickHandle {
     }
   }
 
+  const appendResultFiles = (files: string[]): void => {
+    for (const file of files) {
+      const url = resolveHostUrl(`${BASE}/file?path=${encodeURIComponent(file)}`)
+      if (/\.(png|jpe?g|webp)$/i.test(file)) {
+        const img = doc.createElement('img')
+        img.src = url
+        result.appendChild(img)
+      } else {
+        const video = doc.createElement('video')
+        video.src = url
+        video.controls = true
+        result.appendChild(video)
+      }
+    }
+  }
+
   const startGenerate = async (): Promise<void> => {
     if (busy) return
     if (currentChannel() === 'tripo') return startTripo()
@@ -612,6 +631,16 @@ export function mountXyqQuick(): XyqQuickHandle {
       }
       const answer = await postJson(`${BASE}/generate`, payload)
       if (answer.ok !== true) throw new Error(String(answer.message ?? answer.error ?? '提交失败'))
+      // 即梦通道是一次性同步命令（路由回 mode:'sync' + files），没有 threadId/runId，不能按云雀那套去轮询。
+      const syncFiles = (Array.isArray(answer.files) ? answer.files : []).filter((file): file is string => typeof file === 'string' && file !== '')
+      if (answer.mode === 'sync' || (answer.threadId === undefined && syncFiles.length > 0)) {
+        busy = false
+        generate.disabled = false
+        setStatus(syncFiles.length > 0 ? '已完成' : '已完成，但没拿到产物路径')
+        appendResultFiles(syncFiles)
+        void refreshBalance()
+        return
+      }
       const threadId = String(answer.threadId ?? '')
       const runId = String(answer.runId ?? '')
       if (!threadId || !runId) throw new Error('没有拿到任务 id')
@@ -629,19 +658,7 @@ export function mountXyqQuick(): XyqQuickHandle {
               busy = false
               generate.disabled = false
               setStatus('已完成')
-              for (const file of Array.isArray(state.files) ? (state.files as string[]) : []) {
-                const url = resolveHostUrl(`${BASE}/file?path=${encodeURIComponent(file)}`)
-                if (/\.(png|jpe?g|webp)$/i.test(file)) {
-                  const img = doc.createElement('img')
-                  img.src = url
-                  result.appendChild(img)
-                } else {
-                  const video = doc.createElement('video')
-                  video.src = url
-                  video.controls = true
-                  result.appendChild(video)
-                }
-              }
+              appendResultFiles((Array.isArray(state.files) ? state.files : []).filter((file): file is string => typeof file === 'string'))
               void refreshBalance()
             } else if (st === 'failed' || st === 'canceled' || st === 'interrupted') {
               clearPoll()

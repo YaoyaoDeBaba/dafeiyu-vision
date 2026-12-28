@@ -14,6 +14,7 @@ export function xyqGuidance(freedom: string): string {
     '- 即梦（jimeng）：即梦画布与短剧创作（画布 CLI `dreamina-canvas` + 短剧 CLI `jimeng-novel`），画布/分镜/导演台类需求。积分计费，登录走**浏览器授权**（不需要 Key）。',
     '选择口径：用户点名「即梦 / Dreamina」→ jimeng；点名「小云雀 / xyq」→ xyq；没点名 → 默认 xyq，只有明确提出即梦画布、即梦短剧、Dreamina 时才切 jimeng。',
     '使用顺序：`xyq_models` 查模型（两条通道模型名不通用）→ `xyq_balance` 看额度 → 生成 → 把工具返回的**本地文件绝对路径**告诉用户。',
+    '模型参数：generate_image / generate_video 的 `model` 必须传 `xyq_models` 返回的 **key**（name 只是显示名）。两条通道目录不同：实测 2026-12-28 小云雀 CLI（1.0.55/1.0.58）的图片目录最高是「图片模型 2.5 Pro」，没有 2.6 Pro；「图片模型 2.6 Pro」在**即梦**通道（`channel="jimeng"`，key=`gpt_image_2_6_sunburst`），2.6 Flash 是 `gpt_image_2_6_flare`。要 2.6 Pro 就让用户用即梦通道或直接切 `channel="jimeng"`。',
     '安装与登录（两条通道不一样，别混）：',
     '| | 小云雀（xyq） | 即梦（jimeng） |',
     '| 安装 | `npx @pippit-dev/cli@latest install`（一次装好 CLI + 通用创作 Skill + 短剧 Skill；超时 180s） | Windows 官方脚本：画布 `irm https://jimeng.jianying.com/canvas-cli/install.ps1 \| iex`，短剧从 `https://jimeng.jianying.com/novel-cli` 里解出内嵌 PowerShell 安装器（超时 120s） |',

@@ -91,7 +91,7 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
         type: 'object',
         properties: {
           prompt: { type: 'string' },
-          model: { type: 'string' },
+          model: { type: 'string', description: '模型 key：先 xyq_models({type:"image",channel}) 查，再原样传 key（即梦图片如 gpt_image_2_6_sunburst；显示名如“图片模型 2.6 Pro”不能当 key）。不给用默认模型。' },
           images: { type: 'array', items: { type: 'string' } },
           ratio: { type: 'string' },
           count: { type: 'number' },
@@ -133,7 +133,7 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
         type: 'object',
         properties: {
           prompt: { type: 'string' },
-          model: { type: 'string' },
+          model: { type: 'string', description: '模型 key：先 xyq_models({type:"video",channel}) 查，再原样传 key（两条通道不通用）。不给用默认模型。' },
           duration: { type: 'number' },
           ratio: { type: 'string' },
           images: { type: 'array', items: { type: 'string' } },
@@ -183,7 +183,7 @@ export function xyqTools(service: XyqService, deps: XyqToolsDeps = {}): Array<Re
     },
     {
       name: 'xyq_models',
-      description: '查可用模型（先定通道，两边模型名不通用）。',
+      description: '查可用模型（先定通道，两边模型名不通用）。返回的 key 才是 generate 的 model；name 只是显示名。',
       parameters: {
         type: 'object',
         properties: {

@@ -623,8 +623,19 @@ export function createXyqService(deps: XyqServiceDeps) {
       return { ok: true, status, files }
     },
 
-    /** 模型详情（比例/分辨率/时长等），给设置面板的下拉框用。 */
-    async describe(name: string, kind: 'video' | 'image'): Promise<{ ok: boolean; model?: Record<string, unknown>; message?: string }> {
+    /** 模型详情（比例/分辨率/时长等），给设置面板的下拉框用。channel 决定问哪条 CLI。 */
+    async describe(
+      name: string,
+      kind: 'video' | 'image',
+      channel: ChannelId = 'xyq',
+    ): Promise<{ ok: boolean; model?: Record<string, unknown>; message?: string }> {
+      if (channel !== 'xyq') {
+        const picked = await pickChannel(channel)
+        if (picked.channel === undefined) return { ok: false, message: picked.message ?? '通道不可用' }
+        const described = picked.channel.describe
+        if (typeof described !== 'function') return { ok: false, message: '这条通道的 CLI 不支持读取模型参数' }
+        return described.call(picked.channel, name, kind)
+      }
       const answered = await call(['model', 'describe', name, '--type', kind], 60_000)
       if (answered.message !== undefined) return { ok: false, message: answered.message }
       const json = answered.json ?? {}

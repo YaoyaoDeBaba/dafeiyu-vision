@@ -2941,8 +2941,15 @@ ${result.stderr}`;
       }
       return { ok: true, status, files };
     },
-    /** 模型详情（比例/分辨率/时长等），给设置面板的下拉框用。 */
-    async describe(name, kind) {
+    /** 模型详情（比例/分辨率/时长等），给设置面板的下拉框用。channel 决定问哪条 CLI。 */
+    async describe(name, kind, channel = "xyq") {
+      if (channel !== "xyq") {
+        const picked = await pickChannel(channel);
+        if (picked.channel === void 0) return { ok: false, message: picked.message ?? "\u901A\u9053\u4E0D\u53EF\u7528" };
+        const described = picked.channel.describe;
+        if (typeof described !== "function") return { ok: false, message: "\u8FD9\u6761\u901A\u9053\u7684 CLI \u4E0D\u652F\u6301\u8BFB\u53D6\u6A21\u578B\u53C2\u6570" };
+        return described.call(picked.channel, name, kind);
+      }
       const answered = await call(["model", "describe", name, "--type", kind], 6e4);
       if (answered.message !== void 0) return { ok: false, message: answered.message };
       const json3 = answered.json ?? {};
@@ -3131,8 +3138,10 @@ function xyqDescribeHandler(deps) {
     const name = (url.searchParams.get("name") ?? "").trim();
     const type = url.searchParams.get("type") === "video" ? "video" : "image";
     if (name === "") return json2(response, 400, { ok: false, error: "\u7F3A\u5C11 name" });
+    const picked = channelFrom(url.searchParams.get("channel"), deps);
+    if (picked.error !== void 0) return json2(response, 400, { ok: false, error: picked.error });
     try {
-      json2(response, 200, await deps.service.describe(name, type));
+      json2(response, 200, { ...await deps.service.describe(name, type, picked.channel), channel: picked.channel });
     } catch (error) {
       json2(response, 500, { ok: false, error: String(error?.message ?? error).slice(0, 200) });
     }
@@ -3571,7 +3580,7 @@ function xyqTools(service, deps = {}) {
         type: "object",
         properties: {
           prompt: { type: "string" },
-          model: { type: "string" },
+          model: { type: "string", description: '\u6A21\u578B key\uFF1A\u5148 xyq_models({type:"image",channel}) \u67E5\uFF0C\u518D\u539F\u6837\u4F20 key\uFF08\u5373\u68A6\u56FE\u7247\u5982 gpt_image_2_6_sunburst\uFF1B\u663E\u793A\u540D\u5982\u201C\u56FE\u7247\u6A21\u578B 2.6 Pro\u201D\u4E0D\u80FD\u5F53 key\uFF09\u3002\u4E0D\u7ED9\u7528\u9ED8\u8BA4\u6A21\u578B\u3002' },
           images: { type: "array", items: { type: "string" } },
           ratio: { type: "string" },
           count: { type: "number" },
@@ -3613,7 +3622,7 @@ function xyqTools(service, deps = {}) {
         type: "object",
         properties: {
           prompt: { type: "string" },
-          model: { type: "string" },
+          model: { type: "string", description: '\u6A21\u578B key\uFF1A\u5148 xyq_models({type:"video",channel}) \u67E5\uFF0C\u518D\u539F\u6837\u4F20 key\uFF08\u4E24\u6761\u901A\u9053\u4E0D\u901A\u7528\uFF09\u3002\u4E0D\u7ED9\u7528\u9ED8\u8BA4\u6A21\u578B\u3002' },
           duration: { type: "number" },
           ratio: { type: "string" },
           images: { type: "array", items: { type: "string" } },
@@ -3663,7 +3672,7 @@ function xyqTools(service, deps = {}) {
     },
     {
       name: "xyq_models",
-      description: "\u67E5\u53EF\u7528\u6A21\u578B\uFF08\u5148\u5B9A\u901A\u9053\uFF0C\u4E24\u8FB9\u6A21\u578B\u540D\u4E0D\u901A\u7528\uFF09\u3002",
+      description: "\u67E5\u53EF\u7528\u6A21\u578B\uFF08\u5148\u5B9A\u901A\u9053\uFF0C\u4E24\u8FB9\u6A21\u578B\u540D\u4E0D\u901A\u7528\uFF09\u3002\u8FD4\u56DE\u7684 key \u624D\u662F generate \u7684 model\uFF1Bname \u53EA\u662F\u663E\u793A\u540D\u3002",
       parameters: {
         type: "object",
         properties: {
@@ -4002,6 +4011,41 @@ ${result.stderr}`;
         ...billedUnit === void 0 ? {} : { billedUnit },
         modelId
       };
+    },
+    /**
+     * 即梦模型参数（面板下拉用）：`jimeng-novel model describe --model-id <key> -j`。
+     * 返回的原始字段是 ratios/resolutions/defaultResolution/durations，这里整理成面板认的
+     * `ratio/resolution/duration` 形状；注意没有 `--type` 参数（真机只认 --model-id）。
+     */
+    async describe(name, kind) {
+      const ready = await ensureAvailable();
+      if ("message" in ready) return { ok: false, message: ready.message };
+      const modelId = name.trim();
+      if (modelId === "") return { ok: false, message: "\u7F3A\u5C11\u6A21\u578B key" };
+      const answered = await call([ready.cli, "model", "describe", "--model-id", modelId, "-j"], 6e4);
+      if (answered.message !== void 0) return { ok: false, message: answered.message };
+      const data = answered.envelope?.data;
+      if (data === null || typeof data !== "object") return { ok: false, message: "\u5373\u68A6\u6CA1\u6709\u8FD4\u56DE\u6A21\u578B\u53C2\u6570" };
+      const record = data;
+      const model = {
+        ...typeof record.name === "string" && record.name !== "" ? { name: record.name } : {},
+        ...typeof record.modelId === "string" && record.modelId !== "" ? { modelId: record.modelId } : {}
+      };
+      const ratios = Array.isArray(record.ratios) ? record.ratios.filter((value) => typeof value === "string" && value !== "") : [];
+      if (ratios.length > 0) model.ratio = { options: ratios, default: ratios[0] };
+      const resolutions = Array.isArray(record.resolutions) ? record.resolutions.filter((value) => typeof value === "string" && value !== "") : [];
+      if (resolutions.length > 0) {
+        const preferred = typeof record.defaultResolution === "string" && resolutions.includes(record.defaultResolution) ? record.defaultResolution : resolutions[0];
+        model.resolution = { options: resolutions, default: preferred };
+      }
+      const durations = record.durations !== null && typeof record.durations === "object" ? record.durations : void 0;
+      if (kind === "video" && durations !== void 0) {
+        const min = typeof durations.min === "number" ? durations.min : void 0;
+        const max = typeof durations.max === "number" ? durations.max : void 0;
+        const def = typeof durations.default === "number" ? durations.default : void 0;
+        if (min !== void 0 && max !== void 0) model.duration = { min, max, ...def === void 0 ? {} : { default: def } };
+      }
+      return { ok: true, model };
     },
     async models(kind) {
       const ready = await ensureAvailable();
@@ -5524,6 +5568,7 @@ function xyqGuidance(freedom) {
     "- \u5373\u68A6\uFF08jimeng\uFF09\uFF1A\u5373\u68A6\u753B\u5E03\u4E0E\u77ED\u5267\u521B\u4F5C\uFF08\u753B\u5E03 CLI `dreamina-canvas` + \u77ED\u5267 CLI `jimeng-novel`\uFF09\uFF0C\u753B\u5E03/\u5206\u955C/\u5BFC\u6F14\u53F0\u7C7B\u9700\u6C42\u3002\u79EF\u5206\u8BA1\u8D39\uFF0C\u767B\u5F55\u8D70**\u6D4F\u89C8\u5668\u6388\u6743**\uFF08\u4E0D\u9700\u8981 Key\uFF09\u3002",
     "\u9009\u62E9\u53E3\u5F84\uFF1A\u7528\u6237\u70B9\u540D\u300C\u5373\u68A6 / Dreamina\u300D\u2192 jimeng\uFF1B\u70B9\u540D\u300C\u5C0F\u4E91\u96C0 / xyq\u300D\u2192 xyq\uFF1B\u6CA1\u70B9\u540D \u2192 \u9ED8\u8BA4 xyq\uFF0C\u53EA\u6709\u660E\u786E\u63D0\u51FA\u5373\u68A6\u753B\u5E03\u3001\u5373\u68A6\u77ED\u5267\u3001Dreamina \u65F6\u624D\u5207 jimeng\u3002",
     "\u4F7F\u7528\u987A\u5E8F\uFF1A`xyq_models` \u67E5\u6A21\u578B\uFF08\u4E24\u6761\u901A\u9053\u6A21\u578B\u540D\u4E0D\u901A\u7528\uFF09\u2192 `xyq_balance` \u770B\u989D\u5EA6 \u2192 \u751F\u6210 \u2192 \u628A\u5DE5\u5177\u8FD4\u56DE\u7684**\u672C\u5730\u6587\u4EF6\u7EDD\u5BF9\u8DEF\u5F84**\u544A\u8BC9\u7528\u6237\u3002",
+    '\u6A21\u578B\u53C2\u6570\uFF1Agenerate_image / generate_video \u7684 `model` \u5FC5\u987B\u4F20 `xyq_models` \u8FD4\u56DE\u7684 **key**\uFF08name \u53EA\u662F\u663E\u793A\u540D\uFF09\u3002\u4E24\u6761\u901A\u9053\u76EE\u5F55\u4E0D\u540C\uFF1A\u5B9E\u6D4B 2026-12-28 \u5C0F\u4E91\u96C0 CLI\uFF081.0.55/1.0.58\uFF09\u7684\u56FE\u7247\u76EE\u5F55\u6700\u9AD8\u662F\u300C\u56FE\u7247\u6A21\u578B 2.5 Pro\u300D\uFF0C\u6CA1\u6709 2.6 Pro\uFF1B\u300C\u56FE\u7247\u6A21\u578B 2.6 Pro\u300D\u5728**\u5373\u68A6**\u901A\u9053\uFF08`channel="jimeng"`\uFF0Ckey=`gpt_image_2_6_sunburst`\uFF09\uFF0C2.6 Flash \u662F `gpt_image_2_6_flare`\u3002\u8981 2.6 Pro \u5C31\u8BA9\u7528\u6237\u7528\u5373\u68A6\u901A\u9053\u6216\u76F4\u63A5\u5207 `channel="jimeng"`\u3002',
     "\u5B89\u88C5\u4E0E\u767B\u5F55\uFF08\u4E24\u6761\u901A\u9053\u4E0D\u4E00\u6837\uFF0C\u522B\u6DF7\uFF09\uFF1A",
     "| | \u5C0F\u4E91\u96C0\uFF08xyq\uFF09 | \u5373\u68A6\uFF08jimeng\uFF09 |",
     "| \u5B89\u88C5 | `npx @pippit-dev/cli@latest install`\uFF08\u4E00\u6B21\u88C5\u597D CLI + \u901A\u7528\u521B\u4F5C Skill + \u77ED\u5267 Skill\uFF1B\u8D85\u65F6 180s\uFF09 | Windows \u5B98\u65B9\u811A\u672C\uFF1A\u753B\u5E03 `irm https://jimeng.jianying.com/canvas-cli/install.ps1 | iex`\uFF0C\u77ED\u5267\u4ECE `https://jimeng.jianying.com/novel-cli` \u91CC\u89E3\u51FA\u5185\u5D4C PowerShell \u5B89\u88C5\u5668\uFF08\u8D85\u65F6 120s\uFF09 |",

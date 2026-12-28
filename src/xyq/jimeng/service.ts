@@ -329,6 +329,42 @@ export function createJimengService(deps: JimengServiceDeps): GenerationChannel 
         modelId,
       }
     },
+    /**
+     * 即梦模型参数（面板下拉用）：`jimeng-novel model describe --model-id <key> -j`。
+     * 返回的原始字段是 ratios/resolutions/defaultResolution/durations，这里整理成面板认的
+     * `ratio/resolution/duration` 形状；注意没有 `--type` 参数（真机只认 --model-id）。
+     */
+    async describe(name: string, kind: 'image' | 'video'): Promise<{ ok: boolean; model?: Record<string, unknown>; message?: string }> {
+      const ready = await ensureAvailable()
+      if ('message' in ready) return { ok: false, message: ready.message }
+      const modelId = name.trim()
+      if (modelId === '') return { ok: false, message: '缺少模型 key' }
+      const answered = await call([ready.cli, 'model', 'describe', '--model-id', modelId, '-j'], 60_000)
+      if (answered.message !== undefined) return { ok: false, message: answered.message }
+      const data = answered.envelope?.data
+      if (data === null || typeof data !== 'object') return { ok: false, message: '即梦没有返回模型参数' }
+      const record = data as Record<string, unknown>
+      const model: Record<string, unknown> = {
+        ...(typeof record.name === 'string' && record.name !== '' ? { name: record.name } : {}),
+        ...(typeof record.modelId === 'string' && record.modelId !== '' ? { modelId: record.modelId } : {}),
+      }
+      const ratios = Array.isArray(record.ratios) ? record.ratios.filter((value): value is string => typeof value === 'string' && value !== '') : []
+      if (ratios.length > 0) model.ratio = { options: ratios, default: ratios[0] }
+      const resolutions = Array.isArray(record.resolutions) ? record.resolutions.filter((value): value is string => typeof value === 'string' && value !== '') : []
+      if (resolutions.length > 0) {
+        const preferred = typeof record.defaultResolution === 'string' && resolutions.includes(record.defaultResolution) ? record.defaultResolution : resolutions[0]
+        model.resolution = { options: resolutions, default: preferred }
+      }
+      const durations = record.durations !== null && typeof record.durations === 'object' ? (record.durations as Record<string, unknown>) : undefined
+      if (kind === 'video' && durations !== undefined) {
+        const min = typeof durations.min === 'number' ? durations.min : undefined
+        const max = typeof durations.max === 'number' ? durations.max : undefined
+        const def = typeof durations.default === 'number' ? durations.default : undefined
+        if (min !== undefined && max !== undefined) model.duration = { min, max, ...(def === undefined ? {} : { default: def }) }
+      }
+      return { ok: true, model }
+    },
+
     async models(kind: 'video' | 'image'): Promise<ChannelModelsResult> {
       const ready = await ensureAvailable()
       if ('message' in ready) return { ok: false, message: ready.message }

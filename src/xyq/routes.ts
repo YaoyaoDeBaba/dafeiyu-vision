@@ -178,8 +178,10 @@ export function xyqDescribeHandler(deps: XyqRouteDeps) {
     const name = (url.searchParams.get('name') ?? '').trim()
     const type = url.searchParams.get('type') === 'video' ? 'video' : 'image'
     if (name === '') return json(response, 400, { ok: false, error: '缺少 name' })
+    const picked = channelFrom(url.searchParams.get('channel'), deps)
+    if (picked.error !== undefined) return json(response, 400, { ok: false, error: picked.error })
     try {
-      json(response, 200, await deps.service.describe(name, type))
+      json(response, 200, { ...(await deps.service.describe(name, type, picked.channel)), channel: picked.channel })
     } catch (error) {
       json(response, 500, { ok: false, error: String((error as Error)?.message ?? error).slice(0, 200) })
     }

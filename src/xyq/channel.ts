@@ -136,6 +136,8 @@ export interface GenerationChannel {
   generateVideo(input: ChannelVideoInput): Promise<ChannelGenerateResult>
   balance(): Promise<ChannelBalanceResult>
   models(kind: 'video' | 'image'): Promise<ChannelModelsResult>
+  /** 模型参数（可选）：面板按模型 key 拉比例/分辨率/时长等下拉项；缺了就只报错不填。 */
+  describe?(name: string, kind: 'image' | 'video'): Promise<{ ok: boolean; model?: Record<string, unknown>; message?: string }>
   /** 事前报价（可选）：有就说明这条通道能「先看要花多少积分再决定跑不跑」。 */
   estimate?(input: ChannelEstimateInput): Promise<ChannelEstimateResult>
 }
